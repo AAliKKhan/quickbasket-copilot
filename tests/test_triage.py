@@ -306,3 +306,28 @@ def test_R19c_cli_triage_prints_the_result(
     assert "Order: QB-1003" in output
     assert "Needs human: yes" in output
     assert "Summary: Smoke from the kettle, customer wants help" in output
+
+
+def test_R19b_triage_message_retries_with_json_schema_when_tool_call_is_rejected() -> None:
+    class ProviderRejected(Exception):
+        pass
+
+    model = ScriptedChatModel(
+        script=[
+            ProviderRejected("tool_use_failed"),
+            {
+                "category": "other",
+                "priority": "low",
+                "language": "english",
+                "order_id": None,
+                "summary": "Customer asks for a poem about cricket",
+                "needs_human": False,
+            },
+        ]
+    )
+
+    result = triage_message("Can you write me a poem about cricket?", model)
+
+    assert result.category == "other"
+    assert result.summary == "Customer asks for a poem about cricket"
+    assert model.structured_calls == [TicketTriage, TicketTriage]

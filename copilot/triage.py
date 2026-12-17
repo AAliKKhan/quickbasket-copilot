@@ -132,8 +132,16 @@ def apply_priority_rules(triage: TicketTriage, text: str) -> TicketTriage:
 
 def triage_message(text: str, model: Any) -> TicketTriage:
     """Ask the model once for a TicketTriage, then apply the plain-Python rules."""
+    messages = [HumanMessage(content=text)]
     structured = model.with_structured_output(TicketTriage)
-    raw = structured.invoke([HumanMessage(content=text)])
+    try:
+        raw = structured.invoke(messages)
+    except Exception as error:
+        if isinstance(error, (AssertionError, TypeError)):
+            raise
+        raw = model.with_structured_output(
+            TicketTriage, method="json_schema"
+        ).invoke(messages)
     if isinstance(raw, dict):
         raw = TicketTriage(**raw)
     if not isinstance(raw, TicketTriage):
