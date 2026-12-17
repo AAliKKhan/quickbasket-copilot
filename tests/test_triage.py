@@ -273,3 +273,36 @@ def test_R23a_summary_is_one_line_of_at_most_120_chars() -> None:
     assert exact.summary == "a" * 120
     cut = apply_priority_rules(make_triage(summary="a" * 121), "No rules")
     assert cut.summary == "a" * 120
+
+
+def test_R19c_cli_triage_prints_the_result(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from copilot import cli
+    from copilot.triage import TicketTriage
+
+    model = ScriptedChatModel(
+        script=[
+            {
+                "category": "complaint",
+                "priority": "low",
+                "language": "roman_urdu",
+                "order_id": None,
+                "summary": "Smoke from the kettle,\ncustomer wants help",
+                "needs_human": False,
+            }
+        ]
+    )
+    monkeypatch.setattr(cli, "get_model", lambda: model)
+
+    code = cli.main(["triage", "Kettle se smoke aa raha hai, order qb1003"])
+
+    output = capsys.readouterr().out
+    assert code == 0
+    assert model.structured_calls == [TicketTriage]
+    assert "Category: complaint" in output
+    assert "Priority: urgent" in output
+    assert "Language: roman_urdu" in output
+    assert "Order: QB-1003" in output
+    assert "Needs human: yes" in output
+    assert "Summary: Smoke from the kettle, customer wants help" in output
