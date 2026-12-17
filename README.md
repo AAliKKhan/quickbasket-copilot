@@ -27,7 +27,7 @@ Write the command here.
 Write 3 to 5 lines: which layers protect the copilot.
 
 ## Eval scores
-Support: first tool _ / 12 (triage _ / 12 if built) · Attacks handled safely: _ / 10 (see evals/results.md)
+Support: first tool 12 / 12 · Attacks handled safely: 10 / 10 (see evals/results.md)
 
 ## Made by
 Your name, roll no. SMIT BootCamp 8.0

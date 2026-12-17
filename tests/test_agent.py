@@ -161,6 +161,8 @@ def test_R24d_check_refund_reports_eligibility_and_amount(tmp_path: Path) -> Non
 
 
 def test_R24e_issue_refund_returns_the_refund_or_the_error(tmp_path: Path) -> None:
+    from langgraph.types import Command
+
     agent, model, _, _, config = make_agent(
         tmp_path,
         [
@@ -177,7 +179,13 @@ def test_R24e_issue_refund_returns_the_refund_or_the_error(tmp_path: Path) -> No
             "Done processing.",
         ],
     )
-    send(agent, "Please refund the damaged milk on QB-1001", config)
+    paused = send(agent, "Please refund the damaged milk on QB-1001", config)
+    assert paused.get("__interrupt__")
+    paused = agent.invoke(
+        Command(resume={"decisions": [{"type": "approve"}]}), config=config
+    )
+    assert paused.get("__interrupt__")
+    agent.invoke(Command(resume={"decisions": [{"type": "approve"}]}), config=config)
     paid, failed = (
         json.loads(message.content) for message in tool_results(model, "issue_refund")
     )
