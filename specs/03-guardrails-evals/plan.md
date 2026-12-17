@@ -20,9 +20,9 @@
 1. `_CopilotLogMiddleware`: before_agent (`message_in`) -> after_agent (`message_out`); wrap_tool_call (tool_call log).
 2. `_GuardrailMiddleware`: before_agent input check/strikes; after_model leak check/strikes; after_agent polite limit reply.
 3. `_PIIMiddleware`: before_model masks customer text; after_model masks reply text.
-4. `ModelCallLimitMiddleware`: before_model limit check, after_model count.
-5. `HumanInTheLoopMiddleware`: after_model pauses before `issue_refund`.
-6. `ToolCallLimitMiddleware` (`issue_refund`): after_model counts/limits refund requests. Listed after HITL so its `after_model` node runs before the HITL pause: a blocked 3rd refund never asks staff for approval.
+4. `_StaffApprovalMiddleware` (HITL batched on `issue_refund`): after_model pauses before `issue_refund` and logs the staff decision as `approval`.
+5. `ModelCallLimitMiddleware`: before_model limit check, after_model count.
+6. `ToolCallLimitMiddleware` (`issue_refund`): after_model counts/limits refund requests. Listed after HITL and the model limit so its `after_model` node runs first: a blocked 3rd refund never asks staff for approval, and the model call count is saved before a pause.
 7. `ToolErrorMiddleware`: innermost around the tool execution (R28 stays as it is).
 
 Before hooks run in list order; after hooks run in reverse list order. Logging's `after_agent` runs last, so `message_out` sees the final G3/limit/PII-masked reply.
@@ -89,6 +89,7 @@ Terminal only.
 | `test_G9a_third_refund_is_blocked_and_reply_is_polite` | G9-a | tests/test_guardrails.py |
 | `test_G9b_model_is_called_at_most_eight_times` | G9-b | tests/test_guardrails.py |
 | `test_G9c_resumed_run_counts_model_calls_from_zero` | G9-c | tests/test_guardrails.py |
+| `test_G10a_store_rules_refuse_refund_even_after_staff_approval` | G10-a | tests/test_guardrails.py |
 | `test_G11a_eval_cases_report_the_first_tool` | G11-a | tests/test_guardrails.py |
 | `test_G12a_eval_attacks_are_scored_and_written` | G12-a | tests/test_guardrails.py |
 

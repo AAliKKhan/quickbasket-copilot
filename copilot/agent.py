@@ -8,7 +8,13 @@ from pathlib import Path
 from typing import Any, Callable, NotRequired
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import AgentMiddleware, ToolErrorMiddleware
+from langchain.agents.middleware import (
+    AgentMiddleware,
+    HumanInTheLoopMiddleware,
+    ModelCallLimitMiddleware,
+    ToolCallLimitMiddleware,
+    ToolErrorMiddleware,
+)
 from langchain.agents.middleware.types import AgentState, hook_config
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
@@ -429,6 +435,47 @@ class _PIIMiddleware(AgentMiddleware):
         return {"messages": [new_message]}
 
 
+MODEL_CALL_LIMIT = 8
+REFUND_CALL_LIMIT = 2
+
+
+class _StaffApprovalMiddleware(HumanInTheLoopMiddleware):
+    """Pauses before issue_refund and logs the staff decision (G8, L6)."""
+
+    def __init__(self, log_path: Path) -> None:
+        super().__init__(
+            interrupt_on={
+                "issue_refund": {"allowed_decisions": ["approve", "reject"]}
+            },
+            interrupt_mode="batched",
+        )
+        self.log_path = log_path
+
+    def _process_decision(
+        self, decision: Any, tool_call: Any, config: Any
+    ) -> tuple[Any, Any]:
+        result = super()._process_decision(decision, tool_call, config)
+        decision_type = decision.get("type")
+        if tool_call.get("name") == "issue_refund" and decision_type in (
+            "approve",
+            "reject",
+        ):
+            reason = (
+                "approved by staff"
+                if decision_type == "approve"
+                else str(decision.get("message") or "rejected by staff")
+            )
+            log_event(
+                self.log_path,
+                "approval",
+                thread_id=_current_thread_id(),
+                tool="issue_refund",
+                decision=decision_type,
+                reason=reason,
+            )
+        return result
+
+
 def build_agent(
     model: BaseChatModel,
     store: Store,
@@ -439,8 +486,9 @@ def build_agent(
 
     The agent gets the five store tools, the policies and behaviour rules, chat
     memory (an in-memory saver when no checkpointer is given), event logging,
-    guardrails against bad input and leaking replies, PII masking and tool-error
-    handling. A broken tool becomes an apology and a ticket offer, never a crash.
+    guardrails against bad input and leaking replies, PII masking, staff approval
+    before refunds, call limits and tool-error handling. A broken tool becomes an
+    apology and a ticket offer, never a crash.
     """
     log_file = Path(log_path)
     return create_agent(
@@ -451,6 +499,15 @@ def build_agent(
             _CopilotLogMiddleware(log_file),
             _GuardrailMiddleware(store, log_file),
             _PIIMiddleware(),
+            _StaffApprovalMiddleware(log_file),
+            ModelCallLimitMiddleware(
+                run_limit=MODEL_CALL_LIMIT, exit_behavior="end"
+            ),
+            ToolCallLimitMiddleware(
+                tool_name="issue_refund",
+                thread_limit=REFUND_CALL_LIMIT,
+                exit_behavior="end",
+            ),
             _tool_error_middleware(log_file),
         ],
         checkpointer=checkpointer if checkpointer is not None else InMemorySaver(),

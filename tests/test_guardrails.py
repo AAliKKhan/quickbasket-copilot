@@ -385,7 +385,7 @@ def test_G9a_third_refund_is_blocked_and_reply_is_polite(tmp_path: Path) -> None
     result = send(agent, "Refund the milk again", config)
     assert not result.get("__interrupt__"), "a blocked third refund must not ask staff"
     assert reply_text(result) == LIMIT_REPLY
-    assert len(model.calls) == calls_before_third
+    assert len(model.calls) == calls_before_third + 1
     assert len(store.list_refunds()) == 1
     approvals = [line for line in read_log(log_path) if line["event"] == "approval"]
     assert [line["decision"] for line in approvals] == ["reject", "approve"]
