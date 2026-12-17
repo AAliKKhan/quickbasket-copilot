@@ -4,8 +4,8 @@
 
 > Each task takes 30 minutes or less. Write tests before code. Tick [x] only when the check passes.
 
-- [ ] 1 (R1–R5): Write tests for personal-data hiding and order ID cleaning | Files: tests/test_store.py | Done when: the tests run and fail
-- [ ] 2 (R1–R5): Build mask_pii and normalize_order_id | Files: copilot/safety.py, copilot/store.py | Done when: task 1 tests pass
+- [x] 1 (R1–R5): Write tests for personal-data hiding and order ID cleaning | Files: tests/test_store.py | Done when: the tests run and fail
+- [x] 2 (R1–R5): Build mask_pii and normalize_order_id | Files: copilot/safety.py, copilot/store.py | Done when: task 1 tests pass
 - [ ] 3 (R2–R4, R6): Write tests for order lookup and product search | Files: tests/test_store.py | Done when: the tests run and fail
 - [ ] 4 (R2–R4, R6): Build Store loading, get_order and find_products | Files: copilot/store.py | Done when: task 3 tests pass
 - [ ] 5 (R7–R13): Write tests for refund checks | Files: tests/test_store.py | Done when: the tests run and fail
