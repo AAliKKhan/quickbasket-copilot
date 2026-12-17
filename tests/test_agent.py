@@ -270,7 +270,7 @@ def test_R26b_different_chats_share_nothing(tmp_path: Path) -> None:
 
 
 def test_R29a_app_files_have_no_model_names_or_api_keys(tmp_path: Path) -> None:
-    expected_files = {"store.py", "safety.py", "logs.py", "agent.py"}
+    expected_files = {"store.py", "safety.py", "logs.py", "agent.py", "cli.py"}
     app_files = [
         path
         for path in sorted((ROOT / "copilot").glob("*.py"))
