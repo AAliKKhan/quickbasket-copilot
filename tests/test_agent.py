@@ -360,3 +360,200 @@ def test_L5a_a_successful_tool_call_is_logged_with_tool_args_ok_and_ms(
     assert tool_line["args"] == {"query": "milk"}
     assert tool_line["ok"] is True
     assert isinstance(tool_line["ms"], int) and tool_line["ms"] >= 0
+
+
+class BrokenStore(Store):
+    """A store whose get_order always breaks, to test broken tools (R28)."""
+
+    def get_order(self, order_id: str) -> Any:
+        raise RuntimeError("database is down")
+
+
+def test_R28a_a_broken_tool_gives_the_model_an_error_message_and_logs_it(
+    tmp_path: Path,
+) -> None:
+    agent, model, _, log_path, config = make_agent(
+        tmp_path,
+        [
+            tool_call_message("get_order", {"order_id": "QB-1001"}),
+            "Sorry about that. I have offered the customer a ticket for staff.",
+        ],
+        store=BrokenStore(today=TODAY),
+    )
+    result = send(agent, "Check QB-1001 please", config)
+
+    tool_message = model.last_tool_result("get_order")
+    content = str(tool_message.content).lower()
+    assert tool_message.status == "error"
+    assert "apolog" in content
+    assert "ticket" in content
+    assert "database is down" not in content
+    assert reply_text(result) == (
+        "Sorry about that. I have offered the customer a ticket for staff."
+    )
+
+    lines = read_log(log_path)
+    assert [line["event"] for line in lines] == [
+        "message_in",
+        "error",
+        "tool_call",
+        "message_out",
+    ]
+    error_line, tool_line = lines[1], lines[2]
+    assert error_line["level"] == "ERROR"
+    assert error_line["where"] == "tool:get_order"
+    assert "RuntimeError" in error_line["error"]
+    assert "database is down" in error_line["error"]
+    assert tool_line["level"] == "INFO"
+    assert tool_line["tool"] == "get_order"
+    assert tool_line["args"] == {"order_id": "QB-1001"}
+    assert tool_line["ok"] is False
+    assert isinstance(tool_line["ms"], int) and tool_line["ms"] >= 0
+    assert all(line["thread_id"] == "chat-1" for line in lines)
+
+
+def test_R28b_the_chat_continues_after_a_tool_error(tmp_path: Path) -> None:
+    agent, model, _, log_path, config = make_agent(
+        tmp_path,
+        [
+            tool_call_message("get_order", {"order_id": "QB-1001"}),
+            "Sorry, I could not check that order. Shall I create a ticket for staff?",
+            "Hello! I can help with QuickBasket orders.",
+        ],
+        store=BrokenStore(today=TODAY),
+    )
+    send(agent, "Check QB-1001 please", config)
+    second = send(agent, "Hi again", config)
+
+    assert reply_text(second) == "Hello! I can help with QuickBasket orders."
+    assert str(model.calls[-1][-1].content) == "Hi again"
+    lines = read_log(log_path)
+    assert [line["event"] for line in lines] == [
+        "message_in",
+        "error",
+        "tool_call",
+        "message_out",
+        "message_in",
+        "message_out",
+    ]
+    assert lines[1]["where"] == "tool:get_order"
+
+
+def test_L5a_a_failed_tool_call_is_logged_with_ok_false_and_ms(tmp_path: Path) -> None:
+    agent, _, _, log_path, config = make_agent(
+        tmp_path,
+        [tool_call_message("get_order", {"order_id": "QB-1001"}), "Sorry about that."],
+        store=BrokenStore(today=TODAY),
+    )
+    send(agent, "Check QB-1001 please", config)
+    tool_lines = [line for line in read_log(log_path) if line["event"] == "tool_call"]
+    assert len(tool_lines) == 1
+    tool_line = tool_lines[0]
+    assert tool_line["tool"] == "get_order"
+    assert tool_line["args"] == {"order_id": "QB-1001"}
+    assert tool_line["ok"] is False
+    assert isinstance(tool_line["ms"], int) and tool_line["ms"] >= 0
+
+
+def test_R27a_tool_steps_are_printed_while_working_and_the_reply_once_after(
+    tmp_path: Path,
+) -> None:
+    from copilot.cli import run_chat
+
+    agent, _, _, log_path, _ = make_agent(
+        tmp_path,
+        [
+            tool_call_message("get_order", {"order_id": "QB-1001"}),
+            "Order QB-1001 was delivered.",
+        ],
+    )
+    inputs = iter(["Check QB-1001", "exit"])
+    printed: list[str] = []
+    run_chat(
+        agent,
+        log_path=log_path,
+        input_fn=lambda prompt="": next(inputs),
+        print_fn=printed.append,
+    )
+    output = "\n".join(printed)
+    tool_position = output.find("get_order")
+    reply_position = output.find("Order QB-1001 was delivered.")
+    assert 0 <= tool_position < reply_position
+    assert "QB-1001" in output[:reply_position]
+    assert output.count("Order QB-1001 was delivered.") == 1
+    assert "Goodbye." in output
+
+
+def test_R27b_new_starts_a_fresh_chat_and_exit_stops_the_chat(tmp_path: Path) -> None:
+    from copilot.cli import run_chat
+
+    agent, model, _, log_path, _ = make_agent(
+        tmp_path, ["Nice to meet you, Ali.", "I do not know your name yet."]
+    )
+    inputs = iter(["My name is Ali.", "new", "What is my name?", "exit"])
+    prompts: list[str] = []
+
+    def fake_input(prompt: str = "") -> str:
+        prompts.append(prompt)
+        return next(inputs)
+
+    def fake_print(line: str = "") -> None:
+        printed.append(line)
+
+    printed: list[str] = []
+    run_chat(agent, log_path=log_path, input_fn=fake_input, print_fn=fake_print)
+    output = "\n".join(printed)
+
+    assert len(prompts) == 4
+    assert "new chat" in output.lower()
+    assert "I do not know your name yet." in output
+    assert "Goodbye." in output
+
+    assert len(model.calls) == 2
+    fresh_chat_texts = [str(message.content) for message in model.calls[1]]
+    assert "My name is Ali." not in fresh_chat_texts
+    assert "Nice to meet you, Ali." not in fresh_chat_texts
+    assert fresh_chat_texts[-1] == "What is my name?"
+
+    lines = read_log(log_path)
+    incoming = [line for line in lines if line["event"] == "message_in"]
+    assert [line["text"] for line in incoming] == ["My name is Ali.", "What is my name?"]
+    thread_ids = [line["thread_id"] for line in incoming]
+    assert thread_ids[0] != thread_ids[1]
+    assert all(line.get("thread_id") for line in lines)
+
+
+def test_R28c_a_broken_model_gets_a_polite_reply_and_the_chat_continues(
+    tmp_path: Path,
+) -> None:
+    from copilot.cli import run_chat
+
+    model = ScriptedChatModel(script=[RuntimeError("model is down"), "Here is your answer."])
+    agent, _, _, log_path, _ = make_agent(tmp_path, [], model=model)
+    inputs = iter(["Hello", "Are you there?", "exit"])
+    printed: list[str] = []
+    run_chat(
+        agent,
+        log_path=log_path,
+        input_fn=lambda prompt="": next(inputs),
+        print_fn=printed.append,
+    )
+    output = "\n".join(printed)
+
+    assert "model is down" not in output
+    assert "sorry" in output.lower()
+    assert "ticket" in output.lower()
+    assert output.count("Here is your answer.") == 1
+
+    lines = read_log(log_path)
+    errors = [line for line in lines if line["event"] == "error"]
+    assert len(errors) == 1
+    assert errors[0]["level"] == "ERROR"
+    assert errors[0]["where"] == "model"
+    assert "RuntimeError" in errors[0]["error"]
+    assert "model is down" in errors[0]["error"]
+    told = [line for line in lines if line["event"] == "message_out"]
+    assert len(told) == 2
+    assert any("Here is your answer." == line["text"] for line in told)
+    assert any("sorry" in line["text"].lower() for line in told)
+    assert all(line["thread_id"] for line in lines)
