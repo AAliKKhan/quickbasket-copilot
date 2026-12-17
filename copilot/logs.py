@@ -128,10 +128,20 @@ def _is_tool_error(record: dict[str, Any]) -> bool:
     return record.get("event") == "tool_call" and record.get("ok") is False
 
 
+def read_events(path: str | Path, limit: int | None = None) -> list[dict[str, Any]]:
+    """Read the parseable records of a log file, or only the last `limit` of them."""
+    records = _read_records(Path(path))
+    if limit is None:
+        return records
+    if limit <= 0:
+        return []
+    return records[-limit:]
+
+
 def summarize_logs(path: str | Path) -> dict[str, int]:
     """Count the main events of a log file; a missing file gives all zeros."""
     summary = {key: 0 for key in SUMMARY_KEYS}
-    for record in _read_records(Path(path)):
+    for record in read_events(path):
         event = record.get("event")
         if event == "message_in":
             summary["messages_in"] += 1

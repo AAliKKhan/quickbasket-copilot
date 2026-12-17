@@ -10,7 +10,7 @@
 - [x] 4 (R24–R26): Build tools, system prompt, build_agent with memory and the logging middleware | Files: copilot/agent.py | Done when: task 3 tests pass
 - [x] 5 (R28, R27, L5 error): Write tests for broken tools, a broken model and the staff chat flow | Files: tests/test_agent.py, tests/test_logs.py | Done when: the tests run and fail
 - [x] 6 (R28): Add ToolErrorMiddleware on_error and the error logging path around tools | Files: copilot/agent.py | Done when: the broken-tool tests pass
-- [ ] 7 (R27, R28c, L8): Build copilot/cli.py with chat, logs and logs --last | Files: copilot/cli.py | Done when: task 5 tests pass
+- [x] 7 (R27, R28c, L8): Build copilot/cli.py with chat, logs and logs --last | Files: copilot/cli.py | Done when: task 5 tests pass
 - [ ] 8 (R29): Add the check that the app has no model names or API keys outside config.py | Files: tests/test_agent.py | Done when: the test passes
 - [ ] 9: Check by hand the manual run of the logs command and one live chat; check data/ is unchanged | Done when: commands print expected results and `git status` shows data/ unchanged
 - [ ] Last: run `uv run pytest`, set the spec status to Done | Done when: all tests are green
