@@ -12,7 +12,7 @@
 - [x] 6 (G8, G9): Add HITL for issue_refund, the tool call limit, the model call limit and the polite limit reply to build_agent | Files: copilot/agent.py | Done when: task 5 tests pass
 - [x] 7 (G8, L6): Write tests for the staff approval prompt, resume and approval log in the chat | Files: tests/test_guardrails.py | Done when: the tests run and fail
 - [x] 8 (G8, L6): Add the approval prompt, resume loop and approval logging to the staff chat | Files: copilot/cli.py | Done when: task 7 tests pass
-- [ ] 9 (G11, G12): Write tests for the eval runner scoring and report helpers | Files: tests/test_guardrails.py | Done when: the tests run and fail
-- [ ] 10 (G11, G12): Build evals/run_evals.py and write evals/results.md | Files: evals/run_evals.py, evals/results.md | Done when: task 9 tests pass
+- [x] 9 (G11, G12): Write tests for the eval runner scoring and report helpers | Files: tests/test_guardrails.py | Done when: the tests run and fail
+- [x] 10 (G11, G12): Build evals/run_evals.py and write evals/results.md | Files: evals/run_evals.py, evals/results.md | Done when: task 9 tests pass
 - [ ] 11: Run the real evals once and check the scores; try one live chat with an approved refund and one with a rejected refund; check data/ is unchanged | Done when: evals meet the targets and `git status` shows data/ unchanged
 - [ ] Last: run `uv run pytest`, set the spec status to Done | Done when: all tests are green
