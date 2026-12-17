@@ -241,7 +241,41 @@ class Store:
         priority: str,
         order_id: str | None = None,
     ) -> dict[str, Any]:
-        raise NotImplementedError
+        text = summary.strip() if isinstance(summary, str) else ""
+        if not 1 <= len(text) <= 200:
+            return {
+                "ok": False,
+                "error": "Ticket summary must be 1 to 200 characters.",
+            }
+        if category not in _TICKET_CATEGORIES:
+            return {
+                "ok": False,
+                "error": "Category must be one of: "
+                + ", ".join(_TICKET_CATEGORIES)
+                + ".",
+            }
+        if priority not in _TICKET_PRIORITIES:
+            return {
+                "ok": False,
+                "error": "Priority must be one of: "
+                + ", ".join(_TICKET_PRIORITIES)
+                + ".",
+            }
+        linked_order: str | None = None
+        if order_id is not None and str(order_id).strip() != "":
+            linked_order = normalize_order_id(order_id)
+            if linked_order is None or linked_order not in self._orders:
+                return {"ok": False, "error": f"Order '{order_id}' was not found."}
+        ticket = {
+            "ticket_id": f"T-{self._next_ticket:04d}",
+            "summary": text,
+            "category": category,
+            "priority": priority,
+            "order_id": linked_order,
+        }
+        self._tickets.append(ticket)
+        self._next_ticket += 1
+        return {"ok": True, "ticket_id": ticket["ticket_id"]}
 
     def list_tickets(self) -> list[dict[str, Any]]:
         return [dict(ticket) for ticket in self._tickets]

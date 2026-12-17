@@ -13,6 +13,6 @@
 - [x] 7 (R13–R14, R18): Write tests for issuing refunds and store isolation | Files: tests/test_store.py | Done when: the tests run and fail
 - [x] 8 (R13–R14, R18): Build issue_refund and list_refunds | Files: copilot/store.py | Done when: task 7 tests pass
 - [x] 9 (R15–R17): Write tests for tickets | Files: tests/test_store.py | Done when: the tests run and fail
-- [ ] 10 (R15–R17): Build create_ticket and list_tickets | Files: copilot/store.py | Done when: task 9 tests pass
-- [ ] 11: Check by hand that a sample order, refund and ticket work; check no given data file changed | Done when: manual run prints expected results and `git status` shows data/ unchanged
-- [ ] Last: run `uv run pytest`, set the spec status to Done | Done when: all tests are green
+- [x] 10 (R15–R17): Build create_ticket and list_tickets | Files: copilot/store.py | Done when: task 9 tests pass
+- [x] 11: Check by hand that a sample order, refund and ticket work; check no given data file changed | Done when: manual run prints expected results and `git status` shows data/ unchanged
+- [x] Last: run `uv run pytest`, set the spec status to Done | Done when: all tests are green
