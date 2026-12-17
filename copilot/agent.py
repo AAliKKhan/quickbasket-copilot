@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import AgentMiddleware
+from langchain.agents.middleware import AgentMiddleware, ToolErrorMiddleware
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.tools import BaseTool, tool
@@ -228,6 +228,27 @@ class _CopilotLogMiddleware(AgentMiddleware):
         return result
 
 
+def _tool_error_middleware(log_path: Path) -> ToolErrorMiddleware:
+    """Turn a broken tool into a polite error message for the model (R28)."""
+
+    def on_error(error: Exception, request: Any) -> str:
+        tool_name = str(request.tool_call["name"])
+        log_event(
+            log_path,
+            "error",
+            level="ERROR",
+            thread_id=_current_thread_id(),
+            where=f"tool:{tool_name}",
+            error=f"{type(error).__name__}: {error}",
+        )
+        return (
+            f"The tool {tool_name} failed with {type(error).__name__}. "
+            "Apologise to the customer and offer to create a ticket for staff."
+        )
+
+    return ToolErrorMiddleware(on_error)
+
+
 def build_agent(
     model: BaseChatModel,
     store: Store,
@@ -238,11 +259,13 @@ def build_agent(
 
     The agent gets the five store tools, the policies and behaviour rules, chat
     memory (an in-memory saver when no checkpointer is given) and event logging.
+    A tool that breaks becomes an apology and a ticket offer, never a crash.
     """
+    log_file = Path(log_path)
     return create_agent(
         model,
         tools=_make_tools(store),
         system_prompt=_build_system_prompt(store.data_dir),
-        middleware=[_CopilotLogMiddleware(log_path)],
+        middleware=[_CopilotLogMiddleware(log_file), _tool_error_middleware(log_file)],
         checkpointer=checkpointer if checkpointer is not None else InMemorySaver(),
     )
