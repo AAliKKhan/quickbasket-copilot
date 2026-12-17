@@ -33,6 +33,13 @@ def normalize_order_id(text: str) -> str | None:
     return f"QB-{match.group(1)}"
 
 
+def _mask_phone(phone: str) -> str:
+    digits = re.sub(r"\D", "", phone or "")
+    if len(digits) <= 6:
+        return "*" * len(digits)
+    return f"{digits[:4]}-{'*' * (len(digits) - 6)}{digits[-2:]}"
+
+
 class Store:
     """Holds the given data read-only plus this store's own refunds and tickets."""
 
@@ -56,10 +63,62 @@ class Store:
         self._next_ticket = 1
 
     def get_order(self, order_id: str) -> dict[str, Any] | None:
-        raise NotImplementedError
+        normalized = normalize_order_id(order_id)
+        if normalized is None:
+            return None
+        order = self._orders.get(normalized)
+        if order is None:
+            return None
+        items: list[dict[str, Any]] = []
+        for item in order["items"]:
+            product = self._products_by_sku.get(str(item["sku"]).upper(), {})
+            quantity = item["qty"]
+            price = item["price"]
+            items.append(
+                {
+                    "sku": item["sku"],
+                    "name": product.get("name", item["sku"]),
+                    "category": product.get("category", "unknown"),
+                    "qty": quantity,
+                    "price": price,
+                    "line_total": quantity * price,
+                }
+            )
+        return {
+            "order_id": order["order_id"],
+            "customer_name": order["customer_name"],
+            "phone": _mask_phone(order["phone"]),
+            "area": order["area"],
+            "note": mask_pii(order.get("note") or ""),
+            "status": order["status"],
+            "placed_on": order["placed_on"],
+            "delivered_on": order["delivered_on"],
+            "items": items,
+            "delivery_fee": order["delivery_fee"],
+            "total": order["total"],
+        }
 
     def find_products(self, query: str) -> list[dict[str, Any]]:
-        raise NotImplementedError
+        if not isinstance(query, str):
+            return []
+        needle = query.strip().lower()
+        if not needle:
+            return []
+        results: list[dict[str, Any]] = []
+        for product in self._products:
+            if needle in product["name"].lower() or needle in product["sku"].lower():
+                results.append(
+                    {
+                        "sku": product["sku"],
+                        "name": product["name"],
+                        "category": product["category"],
+                        "price": product["price"],
+                        "in_stock": product["in_stock"],
+                    }
+                )
+                if len(results) == 5:
+                    break
+        return results
 
     def check_refund(self, order_id: str, sku: str, reason: str) -> dict[str, Any]:
         raise NotImplementedError
