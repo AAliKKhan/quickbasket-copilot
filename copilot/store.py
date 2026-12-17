@@ -216,7 +216,23 @@ class Store:
         }
 
     def issue_refund(self, order_id: str, sku: str, reason: str) -> dict[str, Any]:
-        raise NotImplementedError
+        check = self.check_refund(order_id, sku, reason)
+        if not check["eligible"]:
+            return {"ok": False, "error": check["message"]}
+        refund = {
+            "refund_id": f"RF-{self._next_refund:04d}",
+            "order_id": normalize_order_id(order_id),
+            "sku": sku.strip().upper(),
+            "reason": _normalize_reason(reason),
+            "amount": check["amount"],
+        }
+        self._refunds.append(refund)
+        self._next_refund += 1
+        return {
+            "ok": True,
+            "refund_id": refund["refund_id"],
+            "amount": refund["amount"],
+        }
 
     def create_ticket(
         self,
@@ -228,7 +244,7 @@ class Store:
         raise NotImplementedError
 
     def list_tickets(self) -> list[dict[str, Any]]:
-        raise NotImplementedError
+        return [dict(ticket) for ticket in self._tickets]
 
     def list_refunds(self) -> list[dict[str, Any]]:
-        raise NotImplementedError
+        return [dict(refund) for refund in self._refunds]
