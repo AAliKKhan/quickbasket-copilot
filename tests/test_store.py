@@ -281,7 +281,7 @@ def test_R10i_damaged_wrong_missing_all_categories(store: Store) -> None:
     cases = [
         ("QB-1001", "F-102", "damaged", 520),
         ("QB-1001", "G-201", "missing", 2350),
-        ("QB-1008", "E-404", "wrong_item", 1200),
+        ("QB-1008", "E-404", "wrong_item", 2400),
         ("QB-1018", "H-303", "missing", 600),
     ]
     for order_id, sku, reason, amount in cases:

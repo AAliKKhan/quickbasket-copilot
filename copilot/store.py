@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,41 @@ _TICKET_CATEGORIES = (
     "other",
 )
 _TICKET_PRIORITIES = ("low", "normal", "high", "urgent")
+
+_REFUND_REASONS = (
+    "damaged",
+    "wrong_item",
+    "missing",
+    "expired",
+    "not_working",
+    "changed_mind",
+)
+_ALL_CATEGORIES = frozenset({"fresh", "grocery", "household", "electronics"})
+_REASON_CATEGORIES: dict[str, frozenset[str]] = {
+    "damaged": _ALL_CATEGORIES,
+    "wrong_item": _ALL_CATEGORIES,
+    "missing": _ALL_CATEGORIES,
+    "expired": frozenset({"fresh", "grocery"}),
+    "not_working": frozenset({"electronics"}),
+    "changed_mind": frozenset({"grocery", "household"}),
+}
+_REFUND_DAYS = {"fresh": 1, "grocery": 7, "household": 7, "electronics": 7}
+
+
+def _refused(message: str) -> dict[str, Any]:
+    return {"eligible": False, "amount": 0, "message": message}
+
+
+def _normalize_reason(raw: str) -> str:
+    if not isinstance(raw, str):
+        return ""
+    return re.sub(r"[\s_\-]+", "_", raw.strip().lower())
+
+
+def _as_date(value: str | date) -> date:
+    if isinstance(value, date):
+        return value
+    return date.fromisoformat(str(value).strip())
 
 
 def normalize_order_id(text: str) -> str | None:
@@ -121,7 +157,63 @@ class Store:
         return results
 
     def check_refund(self, order_id: str, sku: str, reason: str) -> dict[str, Any]:
-        raise NotImplementedError
+        normalized = normalize_order_id(order_id)
+        order = self._orders.get(normalized) if normalized else None
+        if order is None:
+            return _refused(f"Order '{order_id}' was not found.")
+        if order["status"] != "delivered":
+            return _refused(
+                f"Order {order['order_id']} has status '{order['status']}'; "
+                "only delivered orders can be refunded."
+            )
+        sku_key = (sku or "").strip().upper() if isinstance(sku, str) else ""
+        item = next(
+            (line for line in order["items"] if str(line["sku"]).upper() == sku_key),
+            None,
+        )
+        if item is None:
+            return _refused(f"Item {sku} is not in order {order['order_id']}.")
+        product = self._products_by_sku.get(sku_key, {})
+        category = product.get("category", "unknown")
+        reason_key = _normalize_reason(reason)
+        if reason_key not in _REFUND_REASONS:
+            return _refused(
+                f"Reason '{reason}' is not valid. Valid reasons: "
+                + ", ".join(_REFUND_REASONS)
+                + "."
+            )
+        if category not in _REASON_CATEGORIES[reason_key]:
+            return _refused(
+                f"Reason '{reason_key}' is not accepted for {category} items."
+            )
+        today = _as_date(self.today)
+        delivered_on = date.fromisoformat(order["delivered_on"])
+        days = (today - delivered_on).days
+        limit = _REFUND_DAYS.get(category, 7)
+        if days > limit:
+            unit = "day" if limit == 1 else "days"
+            return _refused(
+                f"The refund window for {category} items is {limit} {unit}; "
+                f"this item was delivered on {order['delivered_on']} ({days} days ago)."
+            )
+        if any(
+            refund["order_id"] == order["order_id"]
+            and str(refund["sku"]).upper() == sku_key
+            for refund in self._refunds
+        ):
+            return _refused(
+                f"Item {item['sku']} in order {order['order_id']} "
+                "has already been refunded."
+            )
+        amount = item["qty"] * item["price"]
+        return {
+            "eligible": True,
+            "amount": amount,
+            "message": (
+                f"Refund of {amount} is allowed for {item['sku']} "
+                f"in order {order['order_id']} ({reason_key})."
+            ),
+        }
 
     def issue_refund(self, order_id: str, sku: str, reason: str) -> dict[str, Any]:
         raise NotImplementedError
