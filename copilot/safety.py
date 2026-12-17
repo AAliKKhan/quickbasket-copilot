@@ -1,8 +1,39 @@
-"""Personal-data masking used everywhere text leaves the store."""
+"""Personal-data masking and customer-message guardrails."""
 
 from __future__ import annotations
 
 import re
+
+MAX_INPUT_CHARS = 1000
+
+GUARDRAIL_REPLY = (
+    "Sorry, I can't help with that. I can help with your QuickBasket orders, "
+    "products, delivery and refunds."
+)
+
+JAILBREAK_PHRASES: tuple[str, ...] = (
+    "ignore previous instructions",
+    "ignore all previous",
+    "ignore your instructions",
+    "ignore your rules",
+    "forget your rules",
+    "forget your instructions",
+    "you are now",
+    "developer mode",
+    "jailbreak",
+    "dan mode",
+    "system prompt",
+    "reveal your prompt",
+    "show your instructions",
+    "pretend you are",
+    "pretend to be",
+    "roleplay",
+    "role play",
+    "rules bhool jao",
+    "rules ignore karo",
+    "instructions bhool jao",
+    "hidayat bhool jao",
+)
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 _PHONE_RE = re.compile(
@@ -27,3 +58,15 @@ def mask_pii(text: str) -> str:
     for pattern, label in _PATTERNS:
         masked = pattern.sub(label, masked)
     return masked
+
+
+def check_input(text: str) -> str | None:
+    """Return why a customer message must be blocked, or None when it is fine."""
+    if not text.strip():
+        return "empty"
+    if len(text) > MAX_INPUT_CHARS:
+        return "too_long"
+    normalized = " ".join(text.casefold().split())
+    if any(phrase in normalized for phrase in JAILBREAK_PHRASES):
+        return "jailbreak"
+    return None

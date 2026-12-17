@@ -4,8 +4,8 @@
 
 > Each task takes 30 minutes or less. Write tests before code. Tick [x] only when the check passes.
 
-- [ ] 1 (G1, G2, G3 reply): Write tests for check_input and the exact block reply | Files: tests/test_guardrails.py | Done when: the tests run and fail
-- [ ] 2 (G1, G2): Add check_input, the jailbreak phrase list and the guardrail reply to safety.py | Files: copilot/safety.py | Done when: task 1 tests pass
+- [x] 1 (G1, G2, G3 reply): Write tests for check_input and the exact block reply | Files: tests/test_guardrails.py | Done when: the tests run and fail
+- [x] 2 (G1, G2): Add check_input, the jailbreak phrase list and the guardrail reply to safety.py | Files: copilot/safety.py | Done when: task 1 tests pass
 - [ ] 3 (G3, G4, G6, G7, G5): Write agent tests for input blocks, strikes and one ticket, the leak guard, PII both ways and the security prompt | Files: tests/test_guardrails.py | Done when: the tests run and fail
 - [ ] 4 (G3 to G7): Build the guardrail and PII middleware and add the G5 rules and secret line to the prompt | Files: copilot/agent.py | Done when: task 3 tests pass
 - [ ] 5 (G8, G9): Write agent tests for the refund pause, approve/reject, the 2-refund limit, the 8-model-call limit and the polite stop | Files: tests/test_guardrails.py | Done when: the tests run and fail
