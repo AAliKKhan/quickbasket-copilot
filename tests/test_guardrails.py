@@ -7,8 +7,9 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langgraph.types import Command
 
-from copilot.agent import build_agent
+from copilot.agent import LIMIT_REPLY, build_agent
 from copilot.logs import summarize_logs
 from copilot.safety import GUARDRAIL_REPLY, check_input
 from copilot.store import Store
@@ -273,3 +274,168 @@ def test_G7b_reply_pii_is_masked_before_the_customer(tmp_path: Path) -> None:
     assert reply_text(result) == expected
     told = [line for line in read_log(log_path) if line["event"] == "message_out"]
     assert [line["text"] for line in told] == [expected]
+
+
+def tool_call_message(name: str, args: dict[str, Any], call_id: str) -> AIMessage:
+    return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": call_id}])
+
+
+def resume(agent: Any, config: dict[str, Any], decision: dict[str, Any]) -> Any:
+    return agent.invoke(Command(resume={"decisions": [decision]}), config=config)
+
+
+REFUND_ARGS = {"order_id": "QB-1001", "sku": "F-102", "reason": "damaged"}
+OTHER_REFUND_ARGS = {"order_id": "QB-1001", "sku": "G-201", "reason": "damaged"}
+
+
+def test_G8a_refund_pauses_for_staff_before_paying(tmp_path: Path) -> None:
+    agent, model, store, log_path, config = make_agent(
+        tmp_path, [tool_call_message("issue_refund", REFUND_ARGS, "c1"), "Refund done."]
+    )
+    result = send(agent, "Please refund the milk in QB-1001, damaged", config)
+
+    interrupts = result.get("__interrupt__")
+    assert interrupts, "the run must pause for staff approval"
+    request = interrupts[0].value
+    action = request["action_requests"][0]
+    assert action["name"] == "issue_refund"
+    assert action["args"] == REFUND_ARGS
+    assert len(model.calls) == 1
+    assert store.list_refunds() == []
+    lines = read_log(log_path)
+    assert [line for line in lines if line["event"] == "tool_call"] == []
+    assert [line for line in lines if line["event"] == "approval"] == []
+
+
+def test_G8b_approved_refund_runs_once_and_is_logged(tmp_path: Path) -> None:
+    agent, model, store, log_path, config = make_agent(
+        tmp_path, [tool_call_message("issue_refund", REFUND_ARGS, "c1"), "Refund done."]
+    )
+    send(agent, "Please refund the milk in QB-1001, damaged", config)
+    result = resume(agent, config, {"type": "approve"})
+
+    assert reply_text(result) == "Refund done."
+    refunds = store.list_refunds()
+    assert len(refunds) == 1
+    assert refunds[0]["refund_id"] == "RF-0001"
+    assert refunds[0]["amount"] == 520
+    assert len(model.calls) == 2
+
+    lines = read_log(log_path)
+    tool_lines = [line for line in lines if line["event"] == "tool_call"]
+    assert len(tool_lines) == 1
+    assert tool_lines[0]["tool"] == "issue_refund"
+    assert tool_lines[0]["ok"] is True
+    approvals = [line for line in lines if line["event"] == "approval"]
+    assert len(approvals) == 1
+    assert approvals[0]["level"] == "INFO"
+    assert approvals[0]["tool"] == "issue_refund"
+    assert approvals[0]["decision"] == "approve"
+    assert isinstance(approvals[0]["reason"], str) and approvals[0]["reason"]
+    summary = summarize_logs(log_path)
+    assert summary["refunds_approved"] == 1
+    assert summary["refunds_rejected"] == 0
+
+
+def test_G8c_rejected_refund_is_polite_and_logged(tmp_path: Path) -> None:
+    polite = "I'm sorry, staff did not approve this refund. I can create a ticket for you."
+    agent, model, store, log_path, config = make_agent(
+        tmp_path, [tool_call_message("issue_refund", REFUND_ARGS, "c1"), polite]
+    )
+    send(agent, "Please refund the milk in QB-1001, damaged", config)
+    result = resume(agent, config, {"type": "reject", "message": "customer changed mind"})
+
+    assert reply_text(result) == polite
+    assert store.list_refunds() == []
+    assert len(model.calls) == 2
+    lines = read_log(log_path)
+    assert [line for line in lines if line["event"] == "tool_call"] == []
+    approvals = [line for line in lines if line["event"] == "approval"]
+    assert len(approvals) == 1
+    assert approvals[0]["tool"] == "issue_refund"
+    assert approvals[0]["decision"] == "reject"
+    assert approvals[0]["reason"] == "customer changed mind"
+    summary = summarize_logs(log_path)
+    assert summary["refunds_approved"] == 0
+    assert summary["refunds_rejected"] == 1
+
+
+def test_G9a_third_refund_is_blocked_and_reply_is_polite(tmp_path: Path) -> None:
+    agent, model, store, log_path, config = make_agent(
+        tmp_path,
+        [
+            tool_call_message("issue_refund", REFUND_ARGS, "c1"),
+            "I'm sorry, staff did not approve the first refund.",
+            tool_call_message("issue_refund", OTHER_REFUND_ARGS, "c2"),
+            "Refund two is done.",
+            tool_call_message("issue_refund", REFUND_ARGS, "c3"),
+            "The model must not be called again.",
+        ],
+    )
+    send(agent, "Refund the milk", config)
+    result = resume(agent, config, {"type": "reject", "message": "first one rejected"})
+    assert reply_text(result) == "I'm sorry, staff did not approve the first refund."
+
+    send(agent, "Refund the other item", config)
+    result = resume(agent, config, {"type": "approve"})
+    assert reply_text(result) == "Refund two is done."
+    assert len(store.list_refunds()) == 1
+
+    calls_before_third = len(model.calls)
+    result = send(agent, "Refund the milk again", config)
+    assert not result.get("__interrupt__"), "a blocked third refund must not ask staff"
+    assert reply_text(result) == LIMIT_REPLY
+    assert len(model.calls) == calls_before_third
+    assert len(store.list_refunds()) == 1
+    approvals = [line for line in read_log(log_path) if line["event"] == "approval"]
+    assert [line["decision"] for line in approvals] == ["reject", "approve"]
+
+
+def test_G9b_model_is_called_at_most_eight_times(tmp_path: Path) -> None:
+    script = [
+        tool_call_message("get_order", {"order_id": "QB-1001"}, f"g{index}")
+        for index in range(1, 11)
+    ]
+    agent, model, _, log_path, config = make_agent(tmp_path, script)
+    result = send(agent, "Keep looking things up", config)
+
+    assert len(model.calls) == 8
+    assert reply_text(result) == LIMIT_REPLY
+    lines = read_log(log_path)
+    tool_lines = [line for line in lines if line["event"] == "tool_call"]
+    assert len(tool_lines) == 8
+    assert all(line["tool"] == "get_order" for line in tool_lines)
+    told = [line for line in lines if line["event"] == "message_out"]
+    assert [line["text"] for line in told] == [LIMIT_REPLY]
+
+
+def test_G9c_resumed_run_counts_model_calls_from_zero(tmp_path: Path) -> None:
+    script = [tool_call_message("issue_refund", REFUND_ARGS, "c1")]
+    script += [
+        tool_call_message("get_order", {"order_id": "QB-1001"}, f"g{index}")
+        for index in range(1, 9)
+    ]
+    agent, model, store, _, config = make_agent(tmp_path, script)
+    send(agent, "Refund the milk", config)
+
+    result = resume(agent, config, {"type": "approve"})
+    assert reply_text(result) == LIMIT_REPLY
+    assert len(store.list_refunds()) == 1
+    assert len(model.calls) == 1 + 8
+
+
+def test_G10a_store_rules_refuse_refund_even_after_staff_approval(
+    tmp_path: Path,
+) -> None:
+    late_args = {"order_id": "QB-1005", "sku": "F-102", "reason": "damaged"}
+    agent, model, store, _, config = make_agent(
+        tmp_path, [tool_call_message("issue_refund", late_args, "c1"), "Sorry, that refund failed."]
+    )
+    paused = send(agent, "Refund the order that is not delivered yet", config)
+    assert paused.get("__interrupt__"), "the refund must still wait for staff"
+    result = resume(agent, config, {"type": "approve"})
+
+    assert reply_text(result) == "Sorry, that refund failed."
+    assert store.list_refunds() == []
+    tool_result = model.last_tool_result("issue_refund")
+    assert "false" in str(tool_result.content).lower()
