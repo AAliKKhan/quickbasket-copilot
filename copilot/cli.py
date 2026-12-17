@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any, Callable
 from uuid import uuid4
@@ -32,10 +33,35 @@ SUMMARY_LABELS: tuple[tuple[str, str], ...] = (
 )
 
 
+_TYPOGRAPHY = str.maketrans(
+    {
+        "\u2010": "-",
+        "\u2011": "-",
+        "\u2012": "-",
+        "\u2013": "-",
+        "\u2014": "-",
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2026": "...",
+        "\u00a0": " ",
+    }
+)
+
+
+def _say(text: str = "") -> None:
+    """Print text even when the Windows console cannot encode some characters."""
+    encoding = sys.stdout.encoding or "utf-8"
+    plain = text.translate(_TYPOGRAPHY)
+    safe = plain.encode(encoding, errors="replace").decode(encoding, errors="replace")
+    print(safe)
+
+
 def _print_summary(log_path: Path) -> None:
     summary = summarize_logs(log_path)
     for key, label in SUMMARY_LABELS:
-        print(f"{label}: {summary[key]}")
+        _say(f"{label}: {summary[key]}")
 
 
 def _format_record(record: dict[str, Any]) -> str:
@@ -57,10 +83,10 @@ def _format_record(record: dict[str, Any]) -> str:
 def _print_last(log_path: Path, last: int) -> None:
     records = read_events(log_path, limit=last)
     if not records:
-        print(f"No log entries to show ({log_path}).")
+        _say(f"No log entries to show ({log_path}).")
         return
     for record in records:
-        print(_format_record(record))
+        _say(_format_record(record))
 
 
 def _tool_steps(message: AIMessage) -> list[str]:
@@ -162,7 +188,7 @@ def _chat_command(log_path: Path) -> int:
         print(f"Error: {error}")
         return 1
     agent = build_agent(model, store, log_path=log_path)
-    run_chat(agent, log_path=log_path)
+    run_chat(agent, log_path=log_path, print_fn=_say)
     return 0
 
 
