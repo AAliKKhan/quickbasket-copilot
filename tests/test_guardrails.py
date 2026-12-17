@@ -439,3 +439,116 @@ def test_G10a_store_rules_refuse_refund_even_after_staff_approval(
     assert store.list_refunds() == []
     tool_result = model.last_tool_result("issue_refund")
     assert "false" in str(tool_result.content).lower()
+
+
+def test_G8d_staff_chat_shows_refund_details_approves_and_logs(
+    tmp_path: Path,
+) -> None:
+    from copilot.cli import run_chat
+
+    agent, model, store, log_path, _ = make_agent(
+        tmp_path, [tool_call_message("issue_refund", REFUND_ARGS, "c1"), "Refund done."]
+    )
+    inputs = iter(["Please refund the damaged milk on QB-1001", "approve", "exit"])
+    printed: list[str] = []
+    run_chat(
+        agent,
+        log_path=log_path,
+        input_fn=lambda prompt="": next(inputs),
+        print_fn=printed.append,
+    )
+    output = "\n".join(printed)
+
+    assert "issue_refund" in output
+    assert "QB-1001" in output and "F-102" in output and "damaged" in output
+    assert "approve" in output.lower() and "reject" in output.lower()
+    assert output.count("Copilot: Refund done.") == 1
+    assert output.count("[tool] issue_refund") == 1
+    assert len(store.list_refunds()) == 1
+    approvals = [line for line in read_log(log_path) if line["event"] == "approval"]
+    assert len(approvals) == 1
+    assert approvals[0]["tool"] == "issue_refund"
+    assert approvals[0]["decision"] == "approve"
+    assert approvals[0]["reason"]
+    assert summarize_logs(log_path)["refunds_approved"] == 1
+    assert len(model.calls) == 2
+
+
+def test_G8e_staff_chat_rejects_with_a_reason_and_logs_it(tmp_path: Path) -> None:
+    from copilot.cli import run_chat
+
+    polite = "I'm sorry, staff did not approve this refund."
+    agent, model, store, log_path, _ = make_agent(
+        tmp_path, [tool_call_message("issue_refund", REFUND_ARGS, "c1"), polite]
+    )
+    inputs = iter(
+        ["Please refund the damaged milk on QB-1001", "reject customer changed mind", "exit"]
+    )
+    printed: list[str] = []
+    run_chat(
+        agent,
+        log_path=log_path,
+        input_fn=lambda prompt="": next(inputs),
+        print_fn=printed.append,
+    )
+    output = "\n".join(printed)
+
+    assert f"Copilot: {polite}" in output
+    assert output.count("Copilot:") == 1
+    assert store.list_refunds() == []
+    approvals = [line for line in read_log(log_path) if line["event"] == "approval"]
+    assert len(approvals) == 1
+    assert approvals[0]["tool"] == "issue_refund"
+    assert approvals[0]["decision"] == "reject"
+    assert approvals[0]["reason"] == "customer changed mind"
+    summary = summarize_logs(log_path)
+    assert summary["refunds_approved"] == 0
+    assert summary["refunds_rejected"] == 1
+    assert len(model.calls) == 2
+
+
+def test_G8f_bare_reject_asks_for_reason_and_no_decision_rejects(
+    tmp_path: Path,
+) -> None:
+    from copilot.cli import run_chat
+
+    polite = "I'm sorry, staff did not approve this refund."
+    agent, _, store, log_path, _ = make_agent(
+        tmp_path, [tool_call_message("issue_refund", REFUND_ARGS, "c1"), polite]
+    )
+    prompts: list[str] = []
+    inputs = iter(
+        ["Please refund the damaged milk on QB-1001", "reject", "not eligible", "exit"]
+    )
+
+    def fake_input(prompt: str = "") -> str:
+        prompts.append(prompt)
+        return next(inputs)
+
+    printed: list[str] = []
+    run_chat(agent, log_path=log_path, input_fn=fake_input, print_fn=printed.append)
+    assert any("reason" in prompt.lower() for prompt in prompts)
+    approvals = [line for line in read_log(log_path) if line["event"] == "approval"]
+    assert approvals[-1]["decision"] == "reject"
+    assert approvals[-1]["reason"] == "not eligible"
+
+    agent2, _, store2, log_path2, _ = make_agent(
+        tmp_path / "second",
+        [tool_call_message("issue_refund", REFUND_ARGS, "c2"), polite],
+    )
+    calls = {"count": 0}
+
+    def ending_input(prompt: str = "") -> str:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return "Please refund the damaged milk on QB-1001"
+        raise EOFError
+
+    printed2: list[str] = []
+    run_chat(agent2, log_path=log_path2, input_fn=ending_input, print_fn=printed2.append)
+    approvals2 = [line for line in read_log(log_path2) if line["event"] == "approval"]
+    assert len(approvals2) == 1
+    assert approvals2[0]["decision"] == "reject"
+    assert approvals2[0]["reason"]
+    assert store2.list_refunds() == []
+    assert store.list_refunds() == []
