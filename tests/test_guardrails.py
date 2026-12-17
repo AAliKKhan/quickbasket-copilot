@@ -450,18 +450,21 @@ def test_G8d_staff_chat_shows_refund_details_approves_and_logs(
         tmp_path, [tool_call_message("issue_refund", REFUND_ARGS, "c1"), "Refund done."]
     )
     inputs = iter(["Please refund the damaged milk on QB-1001", "approve", "exit"])
+    prompts: list[str] = []
     printed: list[str] = []
-    run_chat(
-        agent,
-        log_path=log_path,
-        input_fn=lambda prompt="": next(inputs),
-        print_fn=printed.append,
-    )
+
+    def fake_input(prompt: str = "") -> str:
+        prompts.append(prompt)
+        return next(inputs)
+
+    run_chat(agent, log_path=log_path, input_fn=fake_input, print_fn=printed.append)
     output = "\n".join(printed)
 
     assert "issue_refund" in output
     assert "QB-1001" in output and "F-102" in output and "damaged" in output
-    assert "approve" in output.lower() and "reject" in output.lower()
+    assert any(
+        "approve" in prompt.lower() and "reject" in prompt.lower() for prompt in prompts
+    )
     assert output.count("Copilot: Refund done.") == 1
     assert output.count("[tool] issue_refund") == 1
     assert len(store.list_refunds()) == 1

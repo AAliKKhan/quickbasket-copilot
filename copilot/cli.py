@@ -10,6 +10,7 @@ from typing import Any, Callable
 from uuid import uuid4
 
 from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.types import Command
 
 from copilot.agent import _message_text, build_agent
 from copilot.config import get_model
@@ -98,21 +99,34 @@ def _tool_steps(message: AIMessage) -> list[str]:
     return lines
 
 
-def _stream_turn(
+def _interrupt_actions(chunk: dict[str, Any]) -> list[dict[str, Any]]:
+    interrupts = chunk.get("__interrupt__")
+    if not interrupts:
+        return []
+    actions: list[dict[str, Any]] = []
+    for item in interrupts:
+        value = getattr(item, "value", None)
+        if isinstance(value, dict):
+            actions.extend(value.get("action_requests", []) or [])
+    return actions
+
+
+def _collect_stream(
     agent: Any,
-    text: str,
-    thread_id: str,
+    payload: Any,
+    config: dict[str, Any],
     print_fn: Callable[[str], None],
-) -> str:
-    """Run one message, printing tool steps as they happen, and return the reply."""
-    config = {"configurable": {"thread_id": thread_id}}
+    seen_tool_ids: set[str],
+) -> tuple[str, list[dict[str, Any]]]:
+    """Print tool steps, collect the latest reply and any approval requests."""
     reply = ""
-    for chunk in agent.stream(
-        {"messages": [HumanMessage(content=text)]},
-        config=config,
-        stream_mode="updates",
-    ):
+    actions: list[dict[str, Any]] = []
+    for chunk in agent.stream(payload, config=config, stream_mode="updates"):
         if not isinstance(chunk, dict):
+            continue
+        requested = _interrupt_actions(chunk)
+        if requested:
+            actions.extend(requested)
             continue
         for update in chunk.values():
             if not isinstance(update, dict):
@@ -121,13 +135,71 @@ def _stream_turn(
                 if not isinstance(message, AIMessage):
                     continue
                 if message.tool_calls:
+                    marker = message.id or json.dumps(message.tool_calls, sort_keys=True)
+                    if marker in seen_tool_ids:
+                        continue
+                    seen_tool_ids.add(marker)
                     for line in _tool_steps(message):
                         print_fn(line)
                 else:
                     reply_text = _message_text(message)
                     if reply_text:
                         reply = reply_text
-    return reply
+    return reply, actions
+
+
+def _ask_decision(
+    action: dict[str, Any],
+    input_fn: Callable[[str], str],
+    print_fn: Callable[[str], None],
+) -> dict[str, Any]:
+    """Show one refund request to staff and read approve, or reject with a reason."""
+    name = action.get("name", "tool")
+    args = action.get("args", {})
+    print_fn(f"  [approval] {name} {json.dumps(args, ensure_ascii=False)}")
+    while True:
+        try:
+            answer = input_fn("Staff: approve or reject <reason>: ")
+        except (EOFError, KeyboardInterrupt):
+            print_fn("No staff decision: the refund was rejected.")
+            return {"type": "reject", "message": "no staff decision"}
+        text = answer.strip()
+        if not text:
+            continue
+        word, _, rest = text.partition(" ")
+        first = word.casefold()
+        reason = rest.strip(" :-")
+        if first in ("approve", "a", "yes", "y"):
+            return {"type": "approve"}
+        if first in ("reject", "r", "no", "n"):
+            if not reason and first in ("reject", "r"):
+                try:
+                    reason = input_fn("Reason for rejection: ").strip()
+                except (EOFError, KeyboardInterrupt):
+                    reason = ""
+            return {"type": "reject", "message": reason or "rejected by staff"}
+        print_fn("Please type 'approve' or 'reject <reason>'.")
+
+
+def _stream_turn(
+    agent: Any,
+    text: str,
+    thread_id: str,
+    input_fn: Callable[[str], str],
+    print_fn: Callable[[str], None],
+) -> str:
+    """Run one message, asking staff about refunds, and return the final reply."""
+    config = {"configurable": {"thread_id": thread_id}}
+    payload: Any = {"messages": [HumanMessage(content=text)]}
+    seen_tool_ids: set[str] = set()
+    while True:
+        reply, actions = _collect_stream(
+            agent, payload, config, print_fn, seen_tool_ids
+        )
+        if not actions:
+            return reply
+        decisions = [_ask_decision(action, input_fn, print_fn) for action in actions]
+        payload = Command(resume={"decisions": decisions})
 
 
 def run_chat(
@@ -158,7 +230,7 @@ def run_chat(
             print_fn("Started a new chat.")
             continue
         try:
-            reply = _stream_turn(agent, text, thread_id, print_fn)
+            reply = _stream_turn(agent, text, thread_id, input_fn, print_fn)
         except Exception as error:
             if log_file is not None:
                 log_event(
