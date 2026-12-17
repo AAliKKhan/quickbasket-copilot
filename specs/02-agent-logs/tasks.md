@@ -13,4 +13,4 @@
 - [x] 7 (R27, R28c, L8): Build copilot/cli.py with chat, logs and logs --last | Files: copilot/cli.py | Done when: task 5 tests pass
 - [x] 8 (R29): Add the check that the app has no model names or API keys outside config.py | Files: tests/test_agent.py | Done when: the test passes
 - [x] 9: Check by hand the manual run of the logs command and one live chat; check data/ is unchanged | Done when: commands print expected results and `git status` shows data/ unchanged
-- [ ] Last: run `uv run pytest`, set the spec status to Done | Done when: all tests are green
+- [x] Last: run `uv run pytest`, set the spec status to Done | Done when: all tests are green
