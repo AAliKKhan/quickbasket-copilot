@@ -10,10 +10,10 @@
 - [ ] T2 Add `tests/test_api.py` with TestClient fixtures using `ScriptedChatModel`, a temporary log path and `Store(today="2026-12-21")` (API6, API6-a)
 
 ## 2. Shared service
-- [ ] T3 Extract `APOLOGY`, tool-step formatting, interrupt extraction and `collect_stream` from `copilot/cli.py` into `copilot/service.py`; keep all existing tests passing (API6-b)
-- [ ] T4 Add `ChatService` with one built agent, per-thread locks, `chat(thread_id, message)` and `_run`, returning reply responses with the documented fields (API1, API1-a)
-- [ ] T5 Add per-thread pending approval storage, `_pending_payload` with order/SKU/reason/amount, and return the waiting-refund response when the run pauses (API1-c)
-- [ ] T6 Add exception handling that logs the error and apology and returns `APOLOGY` without breaking later turns (API1, edge case)
+- [x] T3 Extract `APOLOGY`, tool-step formatting, interrupt extraction and `collect_stream` from `copilot/cli.py` into `copilot/service.py`; keep all existing tests passing (API6-b)
+- [x] T4 Add `ChatService` with one built agent, per-thread locks, `chat(thread_id, message)` and `_run`, returning reply responses with the documented fields (API1, API1-a)
+- [x] T5 Add per-thread pending approval storage, `_pending_payload` with order/SKU/reason/amount, and return the waiting-refund response when the run pauses (API1-c)
+- [x] T6 Add exception handling that logs the error and apology and returns `APOLOGY` without breaking later turns (API1, edge case)
 - [ ] T7 Test single-thread chat reply, logs and summary via a running API test (API1-a)
 - [ ] T8 Test guardrail block before any model call, block logging and the three-block ticket; test PII masking still applies (API1-b)
 - [ ] T9 Test refund pause response details and that no refund is paid before approval (API1-c)

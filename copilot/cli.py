@@ -9,20 +9,17 @@ from pathlib import Path
 from typing import Any, Callable
 from uuid import uuid4
 
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 
-from copilot.agent import _message_text, build_agent
+from copilot.agent import build_agent
 from copilot.config import get_model
 from copilot.logs import log_event, read_events, summarize_logs
+from copilot.service import APOLOGY, collect_stream
 from copilot.store import Store
 from copilot.triage import triage_message
 
 DEFAULT_LOG_PATH = "logs/copilot.jsonl"
-APOLOGY = (
-    "Sorry, something went wrong on my side. Please try again, "
-    "or I can create a ticket for staff."
-)
 SUMMARY_LABELS: tuple[tuple[str, str], ...] = (
     ("messages_in", "Messages in"),
     ("messages_out", "Messages out"),
@@ -91,64 +88,6 @@ def _print_last(log_path: Path, last: int) -> None:
         _say(_format_record(record))
 
 
-def _tool_steps(message: AIMessage) -> list[str]:
-    lines: list[str] = []
-    for call in message.tool_calls or []:
-        name = call.get("name", "tool")
-        args = json.dumps(call.get("args", {}), ensure_ascii=False)
-        lines.append(f"  [tool] {name} {args}")
-    return lines
-
-
-def _interrupt_actions(chunk: dict[str, Any]) -> list[dict[str, Any]]:
-    interrupts = chunk.get("__interrupt__")
-    if not interrupts:
-        return []
-    actions: list[dict[str, Any]] = []
-    for item in interrupts:
-        value = getattr(item, "value", None)
-        if isinstance(value, dict):
-            actions.extend(value.get("action_requests", []) or [])
-    return actions
-
-
-def _collect_stream(
-    agent: Any,
-    payload: Any,
-    config: dict[str, Any],
-    print_fn: Callable[[str], None],
-    seen_tool_ids: set[str],
-) -> tuple[str, list[dict[str, Any]]]:
-    """Print tool steps, collect the latest reply and any approval requests."""
-    reply = ""
-    actions: list[dict[str, Any]] = []
-    for chunk in agent.stream(payload, config=config, stream_mode="updates"):
-        if not isinstance(chunk, dict):
-            continue
-        requested = _interrupt_actions(chunk)
-        if requested:
-            actions.extend(requested)
-            continue
-        for update in chunk.values():
-            if not isinstance(update, dict):
-                continue
-            for message in update.get("messages", []) or []:
-                if not isinstance(message, AIMessage):
-                    continue
-                if message.tool_calls:
-                    marker = message.id or json.dumps(message.tool_calls, sort_keys=True)
-                    if marker in seen_tool_ids:
-                        continue
-                    seen_tool_ids.add(marker)
-                    for line in _tool_steps(message):
-                        print_fn(line)
-                else:
-                    reply_text = _message_text(message)
-                    if reply_text:
-                        reply = reply_text
-    return reply, actions
-
-
 def _ask_decision(
     action: dict[str, Any],
     input_fn: Callable[[str], str],
@@ -194,7 +133,7 @@ def _stream_turn(
     payload: Any = {"messages": [HumanMessage(content=text)]}
     seen_tool_ids: set[str] = set()
     while True:
-        reply, actions = _collect_stream(
+        reply, actions = collect_stream(
             agent, payload, config, print_fn, seen_tool_ids
         )
         if not actions:
