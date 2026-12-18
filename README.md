@@ -11,7 +11,7 @@ A `triage` command classifies one customer message into a category, priority, la
 - [x] Feature 3: Guardrails and evals
 - [x] Bonus: ticket triage
 - [x] Bonus: client change card
-- [ ] Bonus: backend (FastAPI)
+- [x] Bonus: backend (FastAPI)
 - [ ] Bonus: frontend
 - [ ] Bonus: tracing (LangSmith)
 - [x] Bonus: GitHub test check
@@ -20,8 +20,16 @@ A `triage` command classifies one customer message into a category, priority, la
 Copy `.env.example` to `.env` and fill in your model, API key, `STORE_TODAY` and `REQUESTS_PER_MINUTE`. Then:
 - Install: `uv sync`
 - Chat: `uv run python -m copilot.cli chat`
+- Backend API: `uv run uvicorn copilot.api:app --reload --port 8000`
 - Read the log summary: `uv run python -m copilot.cli logs`
 - Triage one message: `uv run python -m copilot.cli triage "Kettle se smoke aa raha hai, order qb1003"`
+
+### Backend API endpoints
+- `POST /chat` with `{"thread_id": "...", "message": "..."}` returns the reply or the refund waiting for approval.
+- `POST /approve` with `{"thread_id": "...", "decision": "approve|reject", "reason": "..."}` resumes the chat and logs the decision.
+- `GET /tickets` lists created tickets.
+- `GET /refunds` lists paid refunds.
+- `GET /logs/summary` returns the log counts.
 
 ## How to run the tests
 `uv run pytest`
