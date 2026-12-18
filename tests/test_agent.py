@@ -249,6 +249,22 @@ def test_R25a_instructions_carry_the_policies_and_behaviour_rules(tmp_path: Path
         assert line in text
 
 
+def test_R25b_instructions_carry_the_change_card_update(tmp_path: Path) -> None:
+    agent, model, _, _, config = make_agent(tmp_path, ["Hello!"])
+    send(agent, "Hi", config)
+    system = model.calls[0][0]
+    assert isinstance(system, SystemMessage)
+    text = str(system.content)
+    old_rule = (
+        "Electronics: within 7 days of delivery, for damaged, wrong item, missing or "
+        'not working. Not for "changed mind".'
+    )
+    assert old_rule in text
+    assert "changed_mind is accepted for electronics within 3 days of delivery" in text
+    assert "All other refund rules are unchanged." in text
+    assert text.index(old_rule) < text.index("Change card update")
+
+
 def test_R26a_the_same_chat_remembers_earlier_messages(tmp_path: Path) -> None:
     agent, model, _, _, config = make_agent(
         tmp_path, ["Nice to meet you, Ali.", "Your name is Ali."]
