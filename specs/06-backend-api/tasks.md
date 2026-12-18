@@ -6,7 +6,7 @@
 > Tick each task only after its test passes. Every task names the rule(s) it serves.
 
 ## 1. Setup
-- [ ] T1 Add `fastapi` and `uvicorn` runtime dependencies and dev `httpx`; update `pyproject.toml` and `uv.lock` (API6-b)
+- [x] T1 Add `fastapi` and `uvicorn` runtime dependencies and dev `httpx`; update `pyproject.toml` and `uv.lock` (API6-b)
 - [ ] T2 Add `tests/test_api.py` with TestClient fixtures using `ScriptedChatModel`, a temporary log path and `Store(today="2026-12-21")` (API6, API6-a)
 
 ## 2. Shared service
