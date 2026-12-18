@@ -270,11 +270,13 @@ def test_R10g_changed_mind_grocery_household_allowed(store: Store) -> None:
     assert result["amount"] == 600
 
 
-def test_R10h_changed_mind_fresh_electronics_refused(store: Store) -> None:
-    for order_id, sku in [("QB-1014", "F-103"), ("QB-1008", "E-404")]:
-        result = store.check_refund(order_id, sku, "changed_mind")
-        assert result["eligible"] is False, (order_id, sku)
-        assert result["amount"] == 0
+def test_R10h_changed_mind_fresh_refused_electronics_allowed(store: Store) -> None:
+    fresh = store.check_refund("QB-1014", "F-103", "changed_mind")
+    assert fresh["eligible"] is False
+    assert fresh["amount"] == 0
+    electronics = store.check_refund("QB-1008", "E-404", "changed_mind")
+    assert electronics["eligible"] is True
+    assert electronics["amount"] == 2400
 
 
 def test_R10i_damaged_wrong_missing_all_categories(store: Store) -> None:
@@ -319,6 +321,16 @@ def test_R11c_electronics_day_7_fine_day_8_too_late() -> None:
     late = make_store("2026-12-22").check_refund("QB-1003", "E-401", "damaged")
     assert late["eligible"] is False
     assert late["amount"] == 0
+
+
+def test_R11d_changed_mind_electronics_day_3_fine_day_4_too_late() -> None:
+    fine = make_store("2026-12-17").check_refund("QB-1003", "E-401", "changed_mind")
+    assert fine["eligible"] is True
+    assert fine["amount"] == 6500
+    late = make_store("2026-12-18").check_refund("QB-1003", "E-401", "changed_mind")
+    assert late["eligible"] is False
+    assert late["amount"] == 0
+    assert "3 days" in late["message"]
 
 
 def test_R12a_amount_is_qty_times_price_no_delivery_fee(store: Store) -> None:
@@ -386,6 +398,18 @@ def test_R14c_issue_refund_rechecks_rules(store: Store) -> None:
     assert store.issue_refund("QB-1001", "F-102", "changed_mind")["ok"] is False
     assert store.list_refunds() == []
     assert store.issue_refund("QB-1001", "F-102", "damaged")["refund_id"] == "RF-0001"
+
+
+def test_R14d_changed_mind_electronics_issue_refund_rechecks_card_rule() -> None:
+    late = make_store("2026-12-18").issue_refund("QB-1003", "E-401", "changed_mind")
+    assert late["ok"] is False
+    assert "3 days" in late["error"]
+    allowed_store = make_store("2026-12-17")
+    first = allowed_store.issue_refund("QB-1003", "E-401", "changed_mind")
+    assert first == {"ok": True, "refund_id": "RF-0001", "amount": 6500}
+    again = allowed_store.issue_refund("QB-1003", "E-401", "changed_mind")
+    assert again["ok"] is False
+    assert len(allowed_store.list_refunds()) == 1
 
 
 def test_R18a_stores_do_not_share_refunds_or_tickets() -> None:

@@ -38,13 +38,20 @@ _REASON_CATEGORIES: dict[str, frozenset[str]] = {
     "missing": _ALL_CATEGORIES,
     "expired": frozenset({"fresh", "grocery"}),
     "not_working": frozenset({"electronics"}),
-    "changed_mind": frozenset({"grocery", "household"}),
+    "changed_mind": frozenset({"grocery", "household", "electronics"}),
 }
 _REFUND_DAYS = {"fresh": 1, "grocery": 7, "household": 7, "electronics": 7}
+_CHANGED_MIND_ELECTRONICS_DAYS = 3
 
 
 def _refused(message: str) -> dict[str, Any]:
     return {"eligible": False, "amount": 0, "message": message}
+
+
+def _refund_days(category: str, reason_key: str) -> int:
+    if category == "electronics" and reason_key == "changed_mind":
+        return _CHANGED_MIND_ELECTRONICS_DAYS
+    return _REFUND_DAYS.get(category, 7)
 
 
 def _normalize_reason(raw: str) -> str:
@@ -189,7 +196,7 @@ class Store:
         today = _as_date(self.today)
         delivered_on = date.fromisoformat(order["delivered_on"])
         days = (today - delivered_on).days
-        limit = _REFUND_DAYS.get(category, 7)
+        limit = _refund_days(category, reason_key)
         if days > limit:
             unit = "day" if limit == 1 else "days"
             return _refused(

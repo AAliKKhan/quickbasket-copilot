@@ -10,7 +10,7 @@ A `triage` command classifies one customer message into a category, priority, la
 - [x] Feature 2: Support chat agent and logs
 - [x] Feature 3: Guardrails and evals
 - [x] Bonus: ticket triage
-- [ ] Bonus: client change card
+- [x] Bonus: client change card
 - [ ] Bonus: backend (FastAPI)
 - [ ] Bonus: frontend
 - [ ] Bonus: tracing (LangSmith)
