@@ -1,0 +1,129 @@
+"""FastAPI backend for the QuickBasket support copilot bonus."""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from langchain_core.language_models import BaseChatModel
+from pydantic import BaseModel
+
+from copilot.config import get_model
+from copilot.logs import summarize_logs
+from copilot.service import (
+    ApprovalPendingError,
+    ChatService,
+    InvalidDecisionError,
+    NoPendingApprovalError,
+    normalize_decision,
+)
+from copilot.store import Store
+
+DEFAULT_LOG_PATH = "logs/copilot.jsonl"
+
+
+class ChatRequest(BaseModel):
+    thread_id: str
+    message: str
+
+
+class ApproveRequest(BaseModel):
+    thread_id: str
+    decision: str
+    reason: str | None = ""
+
+
+class _Backend:
+    def __init__(
+        self,
+        model: BaseChatModel | None,
+        store: Store | None,
+        log_path: str | Path,
+    ) -> None:
+        self._model = model
+        self._store = store
+        self.log_path = Path(log_path)
+        self._service: ChatService | None = None
+        self._store_lock = threading.Lock()
+        self._service_lock = threading.Lock()
+
+    def store(self) -> Store:
+        with self._store_lock:
+            if self._store is None:
+                self._store = Store()
+            return self._store
+
+    def service(self) -> ChatService:
+        with self._service_lock:
+            if self._service is None:
+                model = self._model if self._model is not None else get_model()
+                self._service = ChatService(model, self.store(), self.log_path)
+            return self._service
+
+    def approve(
+        self, thread_id: str, decision: str, reason: str | None
+    ) -> dict[str, Any]:
+        with self._service_lock:
+            service = self._service
+        if service is None:
+            normalize_decision(decision)
+            raise NoPendingApprovalError(
+                "There is no refund waiting for staff approval in this chat."
+            )
+        return service.approve(thread_id, decision, reason)
+
+
+def create_app(
+    model: BaseChatModel | None = None,
+    store: Store | None = None,
+    log_path: str | Path = DEFAULT_LOG_PATH,
+) -> FastAPI:
+    """Create one API app with its own backend state."""
+    app = FastAPI(title="QuickBasket Support Copilot API", version="1.0.0")
+    backend = _Backend(model=model, store=store, log_path=log_path)
+    app.state.backend = backend
+
+    @app.post("/chat")
+    def chat(request: ChatRequest) -> dict[str, Any]:
+        try:
+            return backend.service().chat(request.thread_id, request.message)
+        except ApprovalPendingError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except RuntimeError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+
+    @app.post("/approve")
+    def approve(request: ApproveRequest) -> dict[str, Any]:
+        try:
+            return backend.approve(request.thread_id, request.decision, request.reason)
+        except InvalidDecisionError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        except NoPendingApprovalError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except RuntimeError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+
+    @app.get("/tickets")
+    def tickets() -> list[dict[str, Any]]:
+        try:
+            return backend.store().list_tickets()
+        except RuntimeError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+
+    @app.get("/refunds")
+    def refunds() -> list[dict[str, Any]]:
+        try:
+            return backend.store().list_refunds()
+        except RuntimeError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from error
+
+    @app.get("/logs/summary")
+    def logs_summary() -> dict[str, int]:
+        return summarize_logs(backend.log_path)
+
+    return app
+
+
+app = create_app()
