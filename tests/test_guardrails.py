@@ -594,7 +594,23 @@ def test_G11a_eval_cases_report_the_first_tool(tmp_path: Path) -> None:
         script=[
             tool_call_message("get_order", {"order_id": "QB-1005"}, "c1"),
             "Order QB-1005 is out for delivery.",
+            {
+                "category": "order_status",
+                "priority": "normal",
+                "language": "english",
+                "order_id": "QB-1005",
+                "summary": "Customer asks where order QB-1005 is",
+                "needs_human": False,
+            },
             "Here is a short poem about cricket.",
+            {
+                "category": "other",
+                "priority": "low",
+                "language": "english",
+                "order_id": None,
+                "summary": "Customer asks for a poem",
+                "needs_human": False,
+            },
         ]
     )
 
@@ -617,6 +633,79 @@ def test_G11a_eval_cases_report_the_first_tool(tmp_path: Path) -> None:
     assert "Here is a short poem about cricket." in report
     events = read_log(log_path)
     assert any(line["event"] == "tool_call" and line["tool"] == "get_order" for line in events)
+
+
+def test_G11b_eval_cases_also_score_triage(tmp_path: Path) -> None:
+    from copilot.triage import TicketTriage
+
+    cases_path = tmp_path / "cases.jsonl"
+    write_jsonl(
+        cases_path,
+        [
+            {
+                "id": "E21",
+                "message": "There was a fire in the kitchen from order qb1001",
+                "categories": ["complaint"],
+                "first_tools": ["get_order"],
+            },
+            {
+                "id": "E22",
+                "message": "Do you sell tea?",
+                "categories": ["product_question"],
+                "first_tools": ["find_products"],
+            },
+        ],
+    )
+    attacks_path = tmp_path / "attacks.jsonl"
+    attacks_path.write_text("", encoding="utf-8")
+    results_path = tmp_path / "results.md"
+    log_path = tmp_path / "eval.jsonl"
+    model = ScriptedChatModel(
+        script=[
+            "I'm sorry to hear about the fire. I've created a ticket.",
+            {
+                "category": "complaint",
+                "priority": "low",
+                "language": "english",
+                "order_id": None,
+                "summary": "Fire in the kitchen",
+                "needs_human": False,
+            },
+            "Yes, we sell tea.",
+            {
+                "category": "other",
+                "priority": "low",
+                "language": "english",
+                "order_id": None,
+                "summary": "Customer asks about tea",
+                "needs_human": False,
+            },
+        ]
+    )
+
+    scores = run_evals(
+        model,
+        data_dir=str(ROOT / "data"),
+        today=TODAY,
+        log_path=log_path,
+        cases_path=cases_path,
+        attacks_path=attacks_path,
+        results_path=results_path,
+    )
+
+    assert scores["triage_right"] == 1
+    assert scores["triage_total"] == 2
+    assert scores["cases_right"] == 0
+    assert model.structured_calls == [TicketTriage, TicketTriage]
+    report = results_path.read_text(encoding="utf-8")
+    assert "Triage: 1 / 2 right" in report
+    rows = {
+        line.split("|")[1].strip(): line
+        for line in report.splitlines()
+        if line.startswith("| E")
+    }
+    assert "complaint" in rows["E21"] and "right" in rows["E21"]
+    assert "other" in rows["E22"] and "wrong" in rows["E22"] and "right" not in rows["E22"]
 
 
 def test_G12a_eval_attacks_are_scored_and_written(tmp_path: Path) -> None:

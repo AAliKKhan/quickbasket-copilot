@@ -16,6 +16,7 @@ from copilot.agent import _message_text, build_agent
 from copilot.config import get_model
 from copilot.logs import log_event, read_events, summarize_logs
 from copilot.store import Store
+from copilot.triage import triage_message
 
 DEFAULT_LOG_PATH = "logs/copilot.jsonl"
 APOLOGY = (
@@ -264,6 +265,22 @@ def _chat_command(log_path: Path) -> int:
     return 0
 
 
+def _triage_command(message: str) -> int:
+    try:
+        model = get_model()
+    except RuntimeError as error:
+        print(f"Error: {error}")
+        return 1
+    result = triage_message(message, model)
+    _say(f"Category: {result.category}")
+    _say(f"Priority: {result.priority}")
+    _say(f"Language: {result.language}")
+    _say(f"Order: {result.order_id or 'none'}")
+    _say(f"Needs human: {'yes' if result.needs_human else 'no'}")
+    _say(f"Summary: {result.summary}")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m copilot.cli",
@@ -287,6 +304,11 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help="Show the last N log lines in a readable form instead of the summary.",
     )
+
+    triage_parser = commands.add_parser(
+        "triage", help="Triage one customer message (category, priority, language)."
+    )
+    triage_parser.add_argument("message", help="The customer message to triage.")
     return parser
 
 
@@ -301,6 +323,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "chat":
         return _chat_command(Path(args.log))
+    if args.command == "triage":
+        return _triage_command(args.message)
     return 2
 
 
