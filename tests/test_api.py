@@ -510,7 +510,7 @@ def test_API_edge_batch_refunds_apply_one_decision_to_every_action(
     tmp_path: Path,
 ) -> None:
     first = {"order_id": "QB-1001", "sku": "F-102", "reason": "damaged"}
-    second = {"order_id": "QB-1002", "sku": "F-104", "reason": "damaged"}
+    second = {"order_id": "QB-1002", "sku": "G-203", "reason": "damaged"}
     batch = AIMessage(
         content="",
         tool_calls=[
@@ -528,7 +528,7 @@ def test_API_edge_batch_refunds_apply_one_decision_to_every_action(
             "QB-1001",
             "QB-1002",
         ]
-        assert [item["amount"] for item in data["pending_refunds"]] == [520, 320]
+        assert [item["amount"] for item in data["pending_refunds"]] == [520, 1020]
         assert client.get("/refunds").json() == []
 
         resumed = send_approval(client, "chat-batch", "approve", "checked both")
@@ -537,5 +537,5 @@ def test_API_edge_batch_refunds_apply_one_decision_to_every_action(
         refunds = client.get("/refunds").json()
         assert len(refunds) == 2
         assert [refund["refund_id"] for refund in refunds] == ["RF-0001", "RF-0002"]
-        assert [refund["amount"] for refund in refunds] == [520, 320]
+        assert [refund["amount"] for refund in refunds] == [520, 1020]
         assert len(model.calls) == 2
