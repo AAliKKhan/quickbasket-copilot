@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from langchain_core.language_models import BaseChatModel
 from pydantic import BaseModel
 
@@ -22,6 +24,7 @@ from copilot.service import (
 from copilot.store import Store
 
 DEFAULT_LOG_PATH = "logs/copilot.jsonl"
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
 
 class ChatRequest(BaseModel):
@@ -84,6 +87,16 @@ def create_app(
     app = FastAPI(title="QuickBasket Support Copilot API", version="1.0.0")
     backend = _Backend(model=model, store=store, log_path=log_path)
     app.state.backend = backend
+
+    app.mount(
+        "/static",
+        StaticFiles(directory=FRONTEND_DIR, check_dir=False),
+        name="static",
+    )
+
+    @app.get("/", include_in_schema=False)
+    def index() -> FileResponse:
+        return FileResponse(FRONTEND_DIR / "index.html")
 
     @app.post("/chat")
     def chat(request: ChatRequest) -> dict[str, Any]:
