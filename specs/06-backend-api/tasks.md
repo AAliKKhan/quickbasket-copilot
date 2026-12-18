@@ -39,4 +39,4 @@
 ## 5. Finish
 - [x] T24 Run `uv run pytest -q` and confirm the complete old and new suite passes (API6-b)
 - [x] T25 Tick `Bonus: backend (FastAPI)` in `README.md` and document the API endpoints and local run command (API1 to API5)
-- [ ] T26 Mark `specs/06-backend-api/spec.md` Status Done, commit, push branch, open PR and merge after CI is green (AGENTS.md)
+- [x] T26 Mark `specs/06-backend-api/spec.md` Status Done, commit, push branch, open PR and merge after CI is green (AGENTS.md)

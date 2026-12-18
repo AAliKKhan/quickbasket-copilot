@@ -1,7 +1,7 @@
 # Spec: Backend API (bonus)
 
 - Feature: 06 Backend API (bonus)
-- Status: Draft
+- Status: Done
 
 > A spec says WHAT and WHY. Do not write code, file names or libraries here.
 
