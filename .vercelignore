@@ -1,0 +1,10 @@
+.env
+.env.*
+.venv
+logs
+tests
+evals
+.pytest_cache
+__pycache__
+*.docx
+*.pdf

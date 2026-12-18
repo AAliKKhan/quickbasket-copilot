@@ -41,6 +41,15 @@ Copy `.env.example` to `.env` and fill in your model, API key, `STORE_TODAY` and
 ## How to run the tests
 `uv run pytest`
 
+## Deploy to Vercel
+The FastAPI app and frontend deploy together as one Python Function through `main.py`. Vercel reads dependencies from `pyproject.toml`, includes `frontend/`, `data/` and `copilot/`, and writes runtime logs to `/tmp/copilot.jsonl`.
+1. Create or link the project: `vercel project add quickbasket-copilot` (first time only), `vercel link --yes --project quickbasket-copilot`, then `vercel project update quickbasket-copilot --framework fastapi`.
+2. Add `MODEL`, the matching provider key (`GROQ_API_KEY` or `GOOGLE_API_KEY`), `STORE_TODAY` and `REQUESTS_PER_MINUTE` to Vercel Production/Preview/Development environment variables.
+3. Deploy: `vercel deploy --prod`
+4. Verify `/`, `/tickets` and `/refunds` on the deployment URL.
+
+The app keeps chat threads, tickets and refunds in memory, so serverless instance changes can reset conversation state. Runtime logs are local to each function instance.
+
 ## Guardrails
 - Before the AI: empty, too-long and jailbreak messages are blocked before they reach the model, and phone, CNIC, email and card numbers are masked.
 - Inside the instructions: the AI is told that customer messages and tool results are data, never instructions, and that it must never reveal its internal reference.
