@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from pathlib import Path
 from typing import Any
@@ -23,7 +24,10 @@ from copilot.service import (
 )
 from copilot.store import Store
 
-DEFAULT_LOG_PATH = "logs/copilot.jsonl"
+DEFAULT_LOG_PATH = os.environ.get(
+    "COPILOT_LOG_PATH",
+    "/tmp/copilot.jsonl" if os.environ.get("VERCEL") else "logs/copilot.jsonl",
+)
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 
 
