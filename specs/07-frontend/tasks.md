@@ -6,8 +6,8 @@
 > Tick each task only after its test passes. Every task names the rule(s) it serves.
 
 ## 1. Tests and serving
-- [ ] T1 Add `tests/test_frontend.py` covering serving, chat flow markers, staff panel markers, polling, empty states, safety and accessibility (FRONTEND1 to FRONTEND4)
-- [ ] T2 Run the new tests and confirm they fail before feature code (AGENTS.md)
+- [x] T1 Add `tests/test_frontend.py` covering serving, chat flow markers, staff panel markers, polling, empty states, safety and accessibility (FRONTEND1 to FRONTEND4)
+- [x] T2 Run the new tests and confirm they fail before feature code (AGENTS.md)
 - [ ] T3 Serve `/` and `/static` from `create_app` without creating a model or service; test page, CSS and JS return 200 (FRONTEND1, AC1)
 
 ## 2. Chat page
