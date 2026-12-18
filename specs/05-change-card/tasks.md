@@ -8,4 +8,4 @@
 - [x] 2 (Card-a, Card-b, Card-c): Add the electronics changed-mind rule and 3-day window to the store | Files: copilot/store.py | Done when: task 1 store tests pass
 - [x] 3 (Card-d): Add the change card update to the copilot instructions | Files: copilot/agent.py | Done when: task 1 agent test passes
 - [x] 4 (Bonus 2): Tick the client change card bonus in README | Files: README.md | Done when: all tests are green and `data/` is unchanged
-- [ ] Last: run `uv run pytest`, set the spec status to Done | Done when: all tests are green
+- [x] Last: run `uv run pytest`, set the spec status to Done | Done when: all tests are green
