@@ -1,7 +1,7 @@
 ﻿# Spec: Tracing (bonus)
 
 - Feature: 08 Tracing (bonus)
-- Status: In Progress
+- Status: Done
 
 ## Why
 
@@ -26,10 +26,10 @@ messages, and human approval decisions.
 
 ## Acceptance criteria
 
-- [ ] `.env.example` and README explain how to enable LangSmith tracing.
-- [ ] With `LANGSMITH_TRACING=true` and a valid `LANGSMITH_API_KEY`, a normal chat run appears in LangSmith.
-- [ ] A blocked attack trace is captured as a screenshot/artifact for the answer sheet.
-- [ ] A refund-with-staff-decision trace is captured as a screenshot/artifact for the answer sheet.
+- [x] `.env.example` and README explain how to enable LangSmith tracing.
+- [x] With `LANGSMITH_TRACING=true` and a valid `LANGSMITH_API_KEY`, a normal chat run appears in LangSmith.
+- [x] A blocked attack trace is captured as a screenshot/artifact for the answer sheet.
+- [x] A refund-with-staff-decision trace is captured as a screenshot/artifact for the answer sheet.
 
 ## Out of scope
 
