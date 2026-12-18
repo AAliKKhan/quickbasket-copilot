@@ -14,7 +14,7 @@ A `triage` command classifies one customer message into a category, priority, la
 - [ ] Bonus: backend (FastAPI)
 - [ ] Bonus: frontend
 - [ ] Bonus: tracing (LangSmith)
-- [ ] Bonus: GitHub test check
+- [x] Bonus: GitHub test check
 
 ## How to run it
 Copy `.env.example` to `.env` and fill in your model, API key, `STORE_TODAY` and `REQUESTS_PER_MINUTE`. Then:
