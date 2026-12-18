@@ -12,7 +12,9 @@ A `triage` command classifies one customer message into a category, priority, la
 - [x] Bonus: ticket triage
 - [x] Bonus: client change card
 - [x] Bonus: backend (FastAPI)
-- [ ] Bonus: frontend
+- [x] Bonus: frontend
+  - rontend/ has plain index.html, styles.css, and pp.js; FastAPI serves the page at GET / and assets at /static/* with no build step or external URLs
+  - run uv run uvicorn copilot.api:app --reload --port 8000 and open http://127.0.0.1:8000/ for the chat and staff panel
 - [ ] Bonus: tracing (LangSmith)
 - [x] Bonus: GitHub test check
 
