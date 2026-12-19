@@ -1,7 +1,7 @@
 # Spec: Landing entry for customers and staff
 
 - Feature: 11 Landing entry
-- Status: Draft
+- Status: Done
 <!-- Draft = being written. Checked = you checked it against the brief. Done = merged. -->
 
 > A spec says WHAT and WHY. Do not write code, file names or libraries here.
@@ -48,3 +48,4 @@ Visitors who open the home page should first choose who they are. A customer goe
 
 ## 8. Change log
 - v1 (2026-12-19): first landing-entry spec based on the client request.
+- v2 (2026-12-19): implemented and verified; landing screen, customer chat reveal/back control and staff login link covered by the full test suite.
