@@ -79,6 +79,13 @@ class _Backend:
                 self._service = ChatService(model, self.store(), self.log_path)
             return self._service
 
+    def pending_refunds(self) -> list[dict[str, Any]]:
+        with self._service_lock:
+            service = self._service
+        if service is None:
+            return []
+        return service.list_pending_refunds()
+
     def approve(
         self, thread_id: str, decision: str, reason: str | None
     ) -> dict[str, Any]:
@@ -191,6 +198,10 @@ def create_app(
             raise HTTPException(status_code=409, detail=str(error)) from error
         except RuntimeError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
+
+    @app.get("/pending-refunds")
+    def pending_refunds(_staff: str = Depends(require_staff)) -> list[dict[str, Any]]:
+        return backend.pending_refunds()
 
     @app.get("/tickets")
     def tickets(_staff: str = Depends(require_staff)) -> list[dict[str, Any]]:

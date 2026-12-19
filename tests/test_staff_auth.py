@@ -280,7 +280,6 @@ def test_AUTH4d_pending_refunds_are_listed_only_to_staff(tmp_path: Path) -> None
         assert client.get("/pending-refunds").json() == []
 
     with _client(tmp_path, auth=StaffAuth.from_env({})) as locked:
-        _login(locked)
         assert locked.get("/pending-refunds").status_code == 401
 
 

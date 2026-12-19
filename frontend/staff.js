@@ -332,14 +332,28 @@
         fetch("/tickets"),
         fetch("/refunds"),
         fetch("/logs/summary"),
+        fetch("/pending-refunds"),
       ]);
       const tickets = await readJson(responses[0]);
       const refunds = await readJson(responses[1]);
       const summary = await readJson(responses[2]);
+      const pending = await readJson(responses[3]);
       state.tickets = Array.isArray(tickets) ? tickets : [];
       state.refunds = Array.isArray(refunds) ? refunds : [];
       state.summary = summary && typeof summary === "object" ? summary : null;
+      state.pendingByThread = new Map();
+      if (Array.isArray(pending)) {
+        pending.forEach(function (item) {
+          if (!item || typeof item !== "object" || typeof item.thread_id !== "string") {
+            return;
+          }
+          const threadPending = state.pendingByThread.get(item.thread_id) || [];
+          threadPending.push(item);
+          state.pendingByThread.set(item.thread_id, threadPending);
+        });
+      }
       setStaffStatus("", false);
+      renderPendingRefunds();
       renderTickets();
       renderRefunds();
       renderSummary();
