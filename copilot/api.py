@@ -7,12 +7,13 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from langchain_core.language_models import BaseChatModel
 from pydantic import BaseModel
 
+from copilot.auth import DEFAULT_SESSION_TTL_SECONDS, StaffAuth
 from copilot.config import get_model
 from copilot.logs import summarize_logs
 from copilot.service import (
@@ -29,11 +30,19 @@ DEFAULT_LOG_PATH = os.environ.get(
     "/tmp/copilot.jsonl" if os.environ.get("VERCEL") else "logs/copilot.jsonl",
 )
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+STAFF_SESSION_COOKIE = "staff_session"
+INVALID_LOGIN_DETAIL = "Invalid username or password."
+UNCONFIGURED_LOGIN_DETAIL = "Staff login is not configured."
 
 
 class ChatRequest(BaseModel):
     thread_id: str
     message: str
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
 
 
 class ApproveRequest(BaseModel):
@@ -86,11 +95,23 @@ def create_app(
     model: BaseChatModel | None = None,
     store: Store | None = None,
     log_path: str | Path = DEFAULT_LOG_PATH,
+    staff_auth: StaffAuth | None = None,
 ) -> FastAPI:
     """Create one API app with its own backend state."""
     app = FastAPI(title="QuickBasket Support Copilot API", version="1.0.0")
     backend = _Backend(model=model, store=store, log_path=log_path)
+    auth = staff_auth if staff_auth is not None else StaffAuth.from_env()
     app.state.backend = backend
+    app.state.staff_auth = auth
+
+    def require_staff(request: Request) -> str:
+        username = auth.verify_session(request.cookies.get(STAFF_SESSION_COOKIE))
+        if username is None:
+            raise HTTPException(status_code=401, detail="Staff login required.")
+        return username
+
+    def cookie_is_secure(request: Request) -> bool:
+        return request.url.scheme == "https" or bool(os.environ.get("VERCEL"))
 
     app.mount(
         "/static",
@@ -102,6 +123,40 @@ def create_app(
     def index() -> FileResponse:
         return FileResponse(FRONTEND_DIR / "index.html")
 
+    @app.post("/auth/login")
+    def login(request: Request, response: Response, payload: LoginRequest) -> dict[str, str]:
+        if not auth.configured:
+            raise HTTPException(status_code=503, detail=UNCONFIGURED_LOGIN_DETAIL)
+        username = auth.verify_credentials(payload.username, payload.password)
+        if username is None:
+            raise HTTPException(status_code=401, detail=INVALID_LOGIN_DETAIL)
+        token = auth.issue_session(username)
+        response.set_cookie(
+            key=STAFF_SESSION_COOKIE,
+            value=token,
+            max_age=DEFAULT_SESSION_TTL_SECONDS,
+            path="/",
+            httponly=True,
+            samesite="lax",
+            secure=cookie_is_secure(request),
+        )
+        return {"username": username}
+
+    @app.post("/auth/logout")
+    def logout(request: Request, response: Response) -> dict[str, bool]:
+        response.delete_cookie(
+            key=STAFF_SESSION_COOKIE,
+            path="/",
+            httponly=True,
+            samesite="lax",
+            secure=cookie_is_secure(request),
+        )
+        return {"ok": True}
+
+    @app.get("/auth/me")
+    def me(username: str = Depends(require_staff)) -> dict[str, str]:
+        return {"username": username}
+
     @app.post("/chat")
     def chat(request: ChatRequest) -> dict[str, Any]:
         try:
@@ -112,7 +167,9 @@ def create_app(
             raise HTTPException(status_code=503, detail=str(error)) from error
 
     @app.post("/approve")
-    def approve(request: ApproveRequest) -> dict[str, Any]:
+    def approve(
+        request: ApproveRequest, _staff: str = Depends(require_staff)
+    ) -> dict[str, Any]:
         try:
             return backend.approve(request.thread_id, request.decision, request.reason)
         except InvalidDecisionError as error:
@@ -123,21 +180,21 @@ def create_app(
             raise HTTPException(status_code=503, detail=str(error)) from error
 
     @app.get("/tickets")
-    def tickets() -> list[dict[str, Any]]:
+    def tickets(_staff: str = Depends(require_staff)) -> list[dict[str, Any]]:
         try:
             return backend.store().list_tickets()
         except RuntimeError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
 
     @app.get("/refunds")
-    def refunds() -> list[dict[str, Any]]:
+    def refunds(_staff: str = Depends(require_staff)) -> list[dict[str, Any]]:
         try:
             return backend.store().list_refunds()
         except RuntimeError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
 
     @app.get("/logs/summary")
-    def logs_summary() -> dict[str, int]:
+    def logs_summary(_staff: str = Depends(require_staff)) -> dict[str, int]:
         return summarize_logs(backend.log_path)
 
     return app
