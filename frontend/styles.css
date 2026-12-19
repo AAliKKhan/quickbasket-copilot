@@ -197,6 +197,76 @@ h1 {
   margin-bottom: 1rem;
 }
 
+.thread-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.entry-panel {
+  max-width: 880px;
+  margin: 0 auto;
+}
+
+.entry-kicker {
+  margin-bottom: 0.35rem;
+  color: var(--green-700);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.entry-panel h2 {
+  margin-bottom: 0.4rem;
+  color: var(--green-900);
+  font-size: clamp(1.45rem, 3vw, 2rem);
+}
+
+.entry-copy {
+  margin-bottom: 1.5rem;
+  color: var(--muted);
+}
+
+.entry-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.entry-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 1.15rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fbfdfb;
+}
+
+.entry-card h3 {
+  margin-bottom: 0;
+  color: var(--green-900);
+  font-size: 1.1rem;
+}
+
+.entry-card p {
+  flex: 1;
+  margin-bottom: 0.35rem;
+  color: var(--muted);
+  font-size: 0.94rem;
+}
+
+.entry-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 2.75rem;
+  text-align: center;
+  text-decoration: none;
+}
+
 .thread-info {
   min-width: 0;
   display: flex;
@@ -553,6 +623,14 @@ input:focus-visible {
   .staff-toolbar {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .thread-actions {
+    width: 100%;
+  }
+
+  .entry-actions {
+    grid-template-columns: 1fr;
   }
 
   .staff-brand {
