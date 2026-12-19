@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Staff panel | QuickBasket Support Copilot</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/staff.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand staff-brand">
+      <div class="brand-group">
+        <span class="brand-mark" aria-hidden="true">QB</span>
+        <div>
+          <h1>QuickBasket Staff Panel</h1>
+          <p class="subtitle">Refund review and support overview</p>
+        </div>
+      </div>
+      <div class="staff-account">
+        <span class="account-label">Signed in as <strong id="staff-user"></strong></span>
+        <button id="logout-button" class="button button-logout" type="button">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section id="staff-panel" class="panel" aria-labelledby="staff-heading">
+      <div class="staff-toolbar">
+        <div>
+          <h2 id="staff-heading">Staff panel</h2>
+          <p id="staff-status" class="status-line" role="status" aria-live="polite"></p>
+        </div>
+        <button id="refresh-staff" class="button button-secondary" type="button">Refresh</button>
+      </div>
+
+      <div class="staff-grid">
+        <section class="panel-card panel-card-wide">
+          <h2>Waiting refunds</h2>
+          <div id="pending-refunds" class="card-list"></div>
+        </section>
+        <section class="panel-card">
+          <h2>Tickets</h2>
+          <div id="tickets-list" class="card-list"></div>
+        </section>
+        <section class="panel-card">
+          <h2>Paid refunds</h2>
+          <div id="refunds-list" class="card-list"></div>
+        </section>
+        <section class="panel-card">
+          <h2>Log summary</h2>
+          <div id="logs-summary" class="stats-grid"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

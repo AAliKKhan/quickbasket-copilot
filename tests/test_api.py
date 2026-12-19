@@ -11,6 +11,7 @@ from langchain_core.messages import AIMessage
 
 from copilot import api as api_module
 from copilot.agent import FLAG_STRIKES, FLAG_SUMMARY
+from copilot.auth import StaffAuth, hash_password
 from copilot.logs import SUMMARY_KEYS, read_events, summarize_logs
 from copilot.safety import GUARDRAIL_REPLY
 from copilot.service import APOLOGY
@@ -18,6 +19,26 @@ from copilot.store import Store
 from tests.fakes import ScriptedChatModel
 
 TODAY = "2026-12-21"
+TEST_STAFF_USERNAME = "staff"
+TEST_STAFF_PASSWORD = "correct-horse-battery-staple"
+TEST_SESSION_SECRET = "test-session-secret-0123456789abcdef"
+
+
+def _staff_auth() -> StaffAuth:
+    return StaffAuth(
+        accounts={
+            TEST_STAFF_USERNAME: hash_password(TEST_STAFF_PASSWORD, iterations=1_000)
+        },
+        session_secret=TEST_SESSION_SECRET,
+    )
+
+
+def login_staff(client: TestClient) -> None:
+    response = client.post(
+        "/auth/login",
+        json={"username": TEST_STAFF_USERNAME, "password": TEST_STAFF_PASSWORD},
+    )
+    assert response.status_code == 200
 
 
 def tool_call_message(
@@ -37,8 +58,14 @@ def api_client(
     chat_model = model if model is not None else ScriptedChatModel(script=script or [])
     the_store = store if store is not None else Store(today=TODAY)
     log_path = tmp_path / "logs" / "copilot.jsonl"
-    app = api_module.create_app(model=chat_model, store=the_store, log_path=log_path)
+    app = api_module.create_app(
+        model=chat_model,
+        store=the_store,
+        log_path=log_path,
+        staff_auth=_staff_auth(),
+    )
     with TestClient(app) as client:
+        login_staff(client)
         yield client, chat_model, the_store, log_path
 
 
@@ -368,9 +395,10 @@ def test_API5a_logs_summary_matches_log_file_and_missing_file_is_zero(
 
     missing = tmp_path / "missing" / "copilot.jsonl"
     app = api_module.create_app(
-        store=Store(today=TODAY), log_path=missing
+        store=Store(today=TODAY), log_path=missing, staff_auth=_staff_auth()
     )
     with TestClient(app) as client:
+        login_staff(client)
         response = client.get("/logs/summary")
         assert response.status_code == 200
         assert response.json() == {key: 0 for key in SUMMARY_KEYS}
@@ -386,9 +414,12 @@ def test_API6a_read_only_routes_work_without_model_or_key(
     monkeypatch.setattr(api_module, "get_model", fail_model)
     log_path = tmp_path / "logs" / "copilot.jsonl"
     store = Store(today=TODAY)
-    app = api_module.create_app(store=store, log_path=log_path)
+    app = api_module.create_app(
+        store=store, log_path=log_path, staff_auth=_staff_auth()
+    )
 
     with TestClient(app) as client:
+        login_staff(client)
         assert client.get("/tickets").json() == []
         assert client.get("/refunds").json() == []
         assert client.get("/logs/summary").json() == {

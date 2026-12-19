@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Staff login | QuickBasket Support</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/login.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">QB</span>
+      <div>
+        <h1>QuickBasket Staff</h1>
+        <p class="subtitle">Sign in to open the staff panel</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="auth-shell">
+    <section class="auth-card" aria-labelledby="login-title">
+      <h2 id="login-title">Staff login</h2>
+      <p class="form-hint">Staff access only. Use the account configured by QuickBasket.</p>
+
+      <form id="login-form" novalidate>
+        <label for="username-input" class="field">
+          Username
+          <input id="username-input" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="80" required>
+        </label>
+        <label for="password-input" class="field">
+          Password
+          <input id="password-input" name="password" type="password" autocomplete="current-password" maxlength="200" required>
+        </label>
+        <button id="sign-in-button" class="button button-primary button-wide" type="submit">Sign in</button>
+        <p id="login-status" class="status-line form-status" role="alert" aria-live="assertive"></p>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

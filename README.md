@@ -13,8 +13,9 @@ A `triage` command classifies one customer message into a category, priority, la
 - [x] Bonus: client change card
 - [x] Bonus: backend (FastAPI)
 - [x] Bonus: frontend
-  - rontend/ has plain index.html, styles.css, and pp.js; FastAPI serves the page at GET / and assets at /static/* with no build step or external URLs
-  - run uv run uvicorn copilot.api:app --reload --port 8000 and open http://127.0.0.1:8000/ for the chat and staff panel
+  - `templates/` has the protected page HTML served by FastAPI; `frontend/` has plain `styles.css`, `app.js`, `login.js` and `staff.js` at `/static/*`, with no build step or external URLs
+  - run `uv run uvicorn copilot.api:app --reload --port 8000` and open `http://127.0.0.1:8000/` for customer chat and `http://127.0.0.1:8000/staff` for the staff panel
+- [x] Bonus: staff authentication and separated staff panel
 - [x] Bonus: tracing (LangSmith)
   - add `LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY=...`, `LANGSMITH_PROJECT=quickbasket-copilot`, and the correct `LANGSMITH_ENDPOINT` to `.env` (never commit `.env`); AWS-region workspaces use `https://aws.api.smith.langchain.com`
   - create the project once: `uv run --env-file .env python -c "from langsmith import Client; import os; Client(api_url=os.environ['LANGSMITH_ENDPOINT'], api_key=os.environ['LANGSMITH_API_KEY']).create_project(project_name=os.environ['LANGSMITH_PROJECT'], upsert=True)"`
@@ -24,29 +25,43 @@ A `triage` command classifies one customer message into a category, priority, la
 - [x] Bonus: GitHub test check
 
 ## How to run it
-Copy `.env.example` to `.env` and fill in your model, API key, `STORE_TODAY` and `REQUESTS_PER_MINUTE`. Then:
+Copy `.env.example` to `.env` and fill in your model, API key, `STORE_TODAY`, `REQUESTS_PER_MINUTE`, staff accounts and session secret. Then:
 - Install: `uv sync`
 - Chat: `uv run python -m copilot.cli chat`
 - Backend API: `uv run uvicorn copilot.api:app --reload --port 8000`
 - Read the log summary: `uv run python -m copilot.cli logs`
 - Triage one message: `uv run python -m copilot.cli triage "Kettle se smoke aa raha hai, order qb1003"`
+- Hash a staff password: `uv run python -m copilot.auth hash-password`
+
+### Pages
+- `GET /` is the public customer chat page at `templates/index.html`; it has no staff controls.
+- `GET /staff/login` is the staff login page at `templates/login.html`.
+- `GET /staff` redirects to `/staff/login` without a valid staff session; signed-in staff get `templates/staff.html`.
+
+### Staff authentication
+Staff accounts come only from server environment settings; there is no public sign-up and no default password.
+1. Generate a hash with `uv run python -m copilot.auth hash-password` (the password is read without echoing).
+2. Put the usernames and hashes in `STAFF_ACCOUNTS` as one line of JSON, for example `{"staff":"pbkdf2_sha256$600000$...$..."}`.
+3. Set `SESSION_SECRET` to a random value of at least 32 characters and keep both values only in `.env` or server settings, never in source or browser code.
+Sessions are stateless signed cookies (`HttpOnly`, `SameSite=Lax`, `Secure` over HTTPS) that expire after 8 hours. If either setting is missing or malformed, staff login and staff APIs fail closed. There is no registration, password reset, role system or persistent session store.
 
 ### Backend API endpoints
-- `POST /chat` with `{"thread_id": "...", "message": "..."}` returns the reply or the refund waiting for approval.
-- `POST /approve` with `{"thread_id": "...", "decision": "approve|reject", "reason": "..."}` resumes the chat and logs the decision.
-- `GET /tickets` lists created tickets.
-- `GET /refunds` lists paid refunds.
-- `GET /logs/summary` returns the log counts.
+- `POST /chat` with `{"thread_id": "...", "message": "..."}` is public and returns the reply or the refund waiting for approval.
+- `POST /auth/login`, `POST /auth/logout` and `GET /auth/me` manage the staff session.
+- `POST /approve` with `{"thread_id": "...", "decision": "approve|reject", "reason": "..."}` requires staff login, resumes the chat and logs the decision.
+- `GET /tickets` lists created tickets (staff login required).
+- `GET /refunds` lists paid refunds (staff login required).
+- `GET /logs/summary` returns the log counts (staff login required).
 
 ## How to run the tests
 `uv run pytest`
 
 ## Deploy to Vercel
-The FastAPI app and frontend deploy together as one Python Function through `main.py`. Vercel reads dependencies from `pyproject.toml`, includes `frontend/`, `data/` and `copilot/`, and writes runtime logs to `/tmp/copilot.jsonl`.
+The FastAPI app and frontend deploy together as one Python Function through `main.py`. Vercel reads dependencies from `pyproject.toml`, includes `templates/`, `frontend/`, `data/` and `copilot/`, and writes runtime logs to `/tmp/copilot.jsonl`.
 1. Create or link the project: `vercel project add quickbasket-copilot` (first time only), `vercel link --yes --project quickbasket-copilot`, then `vercel project update quickbasket-copilot --framework fastapi`.
-2. Add `MODEL`, the matching provider key (`GROQ_API_KEY` or `GOOGLE_API_KEY`), `STORE_TODAY` and `REQUESTS_PER_MINUTE` to Vercel Production/Preview/Development environment variables.
+2. Add `MODEL`, the matching provider key (`GROQ_API_KEY` or `GOOGLE_API_KEY`), `STORE_TODAY`, `REQUESTS_PER_MINUTE`, `STAFF_ACCOUNTS` and `SESSION_SECRET` to Vercel Production/Preview/Development environment variables.
 3. Deploy: `vercel deploy --prod`
-4. Verify `/`, `/tickets` and `/refunds` on the deployment URL.
+4. Verify `/` shows customer chat only, `/staff` redirects to `/staff/login` without a session, and staff login opens `/staff` with tickets and paid refunds.
 
 The app keeps chat threads, tickets and refunds in memory, so serverless instance changes can reset conversation state. Runtime logs are local to each function instance.
 

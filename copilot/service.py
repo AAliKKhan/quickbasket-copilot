@@ -230,6 +230,21 @@ class ChatService:
             return self._pending_response(thread_id, pending)
         return self._reply_response(thread_id, reply)
 
+    def list_pending_refunds(self) -> list[dict[str, Any]]:
+        """Return a snapshot of refund requests waiting for staff decisions."""
+        results: list[dict[str, Any]] = []
+        for thread_id in list(self._pending.keys()):
+            lock = self._lock_for(thread_id)
+            with lock:
+                actions = self._pending.get(thread_id)
+                if not actions:
+                    continue
+                for action in actions:
+                    pending = self._pending_payload(action)
+                    pending["thread_id"] = thread_id
+                    results.append(pending)
+        return results
+
     def chat(self, thread_id: str, message: str) -> dict[str, Any]:
         """Run one customer message for a thread and return reply or pending refund."""
         lock = self._lock_for(thread_id)
@@ -238,7 +253,10 @@ class ChatService:
                 raise ApprovalPendingError(
                     "A refund is waiting for staff approval in this chat."
                 )
-            config = {"configurable": {"thread_id": thread_id}}
+            config = {
+                "configurable": {"thread_id": thread_id},
+                "max_concurrency": 1,
+            }
             payload: Any = {"messages": [HumanMessage(content=message)]}
             return self._run(thread_id, payload, config)
 
@@ -256,6 +274,9 @@ class ChatService:
                 )
             decision_payload = _decision_payload(normalized, reason)
             decisions = [dict(decision_payload) for _ in actions]
-            config = {"configurable": {"thread_id": thread_id}}
+            config = {
+                "configurable": {"thread_id": thread_id},
+                "max_concurrency": 1,
+            }
             payload: Any = Command(resume={"decisions": decisions})
             return self._run(thread_id, payload, config)
