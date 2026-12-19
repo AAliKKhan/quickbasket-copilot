@@ -216,3 +216,105 @@ def test_FRONTEND4a_accessibility_and_responsive_styles() -> None:
     assert 'aria-live="polite"' in staff
     assert "@media" in styles
     assert ":focus-visible" in styles
+
+def test_ENTRY1a_home_has_landing_with_two_entry_choices_and_hides_chat(
+    tmp_path: Path,
+) -> None:
+    with _client(tmp_path) as client:
+        page = client.get("/")
+
+    assert page.status_code == 200
+    html = page.text
+    entry = re.search(r'<section[^>]*id="entry-screen"[^>]*>', html)
+    assert entry is not None
+    assert not re.search(r'\bhidden\b', entry.group(0))
+    chat = re.search(r'<section[^>]*id="chat-panel"[^>]*>', html)
+    assert chat is not None
+    assert re.search(r'\bhidden\b', chat.group(0))
+
+    assert 'id="customer-entry"' in html
+    assert 'id="staff-entry"' in html
+    assert 'href="/staff"' in html
+    assert "Customer" in html
+    assert "Staff" in html
+    for marker in (
+        'id="chat-form"',
+        'id="message-input"',
+        'id="messages"',
+        'id="thread-id"',
+        'id="new-chat"',
+        'id="back-to-entry"',
+    ):
+        assert marker in html, marker
+
+
+def test_ENTRY1b_customer_entry_reveals_chat_and_back_returns_to_landing() -> None:
+    html = _page("index.html")
+    script = _asset("app.js")
+
+    assert 'id="customer-entry"' in html
+    assert 'id="back-to-entry"' in html
+    assert "customerEntry" in script
+    assert "backToEntry" in script
+    assert "entryScreen" in script
+    assert "chatPanel" in script
+    assert "hidden" in script
+    assert "function showChat" in script
+    assert "function showLanding" in script
+    assert "focus(" in script
+    assert "addEventListener" in script
+
+
+def test_ENTRY1c_staff_entry_links_to_staff_route_which_redirects_to_login(
+    tmp_path: Path,
+) -> None:
+    with _client(tmp_path) as client:
+        page = client.get("/")
+        assert 'id="staff-entry"' in page.text
+        assert 'href="/staff"' in page.text
+
+        response = client.get("/staff", follow_redirects=False)
+        assert response.status_code == 303
+        assert response.headers["location"] == "/staff/login"
+
+        login = client.get("/staff/login")
+        assert login.status_code == 200
+        assert 'id="login-form"' in login.text
+
+        _login(client)
+        panel = client.get("/staff", follow_redirects=False)
+        assert panel.status_code == 200
+        assert 'id="staff-panel"' in panel.text
+
+
+def test_ENTRY1d_landing_assets_accessible_responsive_and_safe() -> None:
+    html = _page("index.html")
+    script = _asset("app.js")
+    styles = _asset("styles.css")
+
+    assert 'aria-labelledby="entry-title"' in html
+    assert 'id="entry-title"' in html
+    assert 'id="back-to-entry"' in html
+    assert "Back" in html
+    for style_marker in (
+        ".entry-panel",
+        ".entry-actions",
+        ".entry-button",
+        ".thread-actions",
+    ):
+        assert style_marker in styles, style_marker
+    assert "@media (max-width: 760px)" in styles
+    assert "flex-direction: column" in styles
+    assert "focus(" in script
+    for forbidden in (
+        "innerHTML",
+        "outerHTML",
+        "insertAdjacentHTML",
+        "document.write",
+        "eval(",
+        "new Function",
+        "http://",
+        "https://",
+    ):
+        assert forbidden not in html
+        assert forbidden not in script
