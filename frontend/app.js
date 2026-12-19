@@ -7,6 +7,10 @@
   };
 
   const els = {
+    entryScreen: document.getElementById("entry-screen"),
+    customerEntry: document.getElementById("customer-entry"),
+    backToEntry: document.getElementById("back-to-entry"),
+    chatPanel: document.getElementById("chat-panel"),
     threadId: document.getElementById("thread-id"),
     newChat: document.getElementById("new-chat"),
     messages: document.getElementById("messages"),
@@ -183,10 +187,24 @@
     }
   }
 
+  function showChat() {
+    els.entryScreen.hidden = true;
+    els.chatPanel.hidden = false;
+    els.messageInput.focus();
+  }
+
+  function showLanding() {
+    els.chatPanel.hidden = true;
+    els.entryScreen.hidden = false;
+    els.customerEntry.focus();
+  }
+
   function init() {
     newThread();
     setSending(false);
 
+    els.customerEntry.addEventListener("click", showChat);
+    els.backToEntry.addEventListener("click", showLanding);
     els.chatForm.addEventListener("submit", sendChat);
     els.newChat.addEventListener("click", newThread);
     els.messageInput.addEventListener("keydown", function (event) {
