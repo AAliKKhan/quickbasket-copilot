@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from langchain_core.language_models import BaseChatModel
 from pydantic import BaseModel
@@ -30,6 +30,7 @@ DEFAULT_LOG_PATH = os.environ.get(
     "/tmp/copilot.jsonl" if os.environ.get("VERCEL") else "logs/copilot.jsonl",
 )
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 STAFF_SESSION_COOKIE = "staff_session"
 INVALID_LOGIN_DETAIL = "Invalid username or password."
 UNCONFIGURED_LOGIN_DETAIL = "Staff login is not configured."
@@ -121,7 +122,19 @@ def create_app(
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
-        return FileResponse(FRONTEND_DIR / "index.html")
+        return FileResponse(TEMPLATES_DIR / "index.html")
+
+    @app.get("/staff", include_in_schema=False)
+    def staff_page(request: Request) -> Response:
+        if auth.verify_session(request.cookies.get(STAFF_SESSION_COOKIE)) is None:
+            return RedirectResponse("/staff/login", status_code=303)
+        return FileResponse(TEMPLATES_DIR / "staff.html")
+
+    @app.get("/staff/login", include_in_schema=False)
+    def staff_login_page(request: Request) -> Response:
+        if auth.verify_session(request.cookies.get(STAFF_SESSION_COOKIE)) is not None:
+            return RedirectResponse("/staff", status_code=303)
+        return FileResponse(TEMPLATES_DIR / "login.html")
 
     @app.post("/auth/login")
     def login(request: Request, response: Response, payload: LoginRequest) -> dict[str, str]:

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QuickBasket Support Copilot</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">QB</span>
+      <div>
+        <h1>QuickBasket Support Copilot</h1>
+        <p class="subtitle">Chat with QuickBasket support in Karachi</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section id="chat-panel" class="panel" aria-label="Customer support chat">
+      <div class="thread-bar">
+        <div class="thread-info">
+          <span class="thread-label">Chat thread</span>
+          <code id="thread-id" class="thread-value"></code>
+        </div>
+        <button id="new-chat" class="button button-secondary" type="button">New chat</button>
+      </div>
+
+      <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
+
+      <form id="chat-form" class="chat-form">
+        <label for="message-input">Message</label>
+        <div class="composer-row">
+          <textarea id="message-input" name="message" rows="2" maxlength="2000" placeholder="Ask about an order, refund, product, or policy..." required></textarea>
+          <button id="send-button" class="button button-primary" type="submit">Send</button>
+        </div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

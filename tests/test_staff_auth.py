@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -251,3 +252,185 @@ def test_AUTH3c_chat_stays_public_without_staff_session(tmp_path: Path) -> None:
 
     assert response.status_code == 200
     assert response.json()["reply"] == "Hello from the public chat."
+
+
+def test_AUTH1a_public_chat_page_has_no_staff_panel_or_tabs(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        page = client.get("/")
+
+    assert page.status_code == 200
+    html = page.text
+    for marker in (
+        'id="chat-form"',
+        'id="message-input"',
+        'id="messages"',
+        'id="thread-id"',
+        'id="new-chat"',
+        "/static/styles.css",
+        "/static/app.js",
+    ):
+        assert marker in html, marker
+    for forbidden in (
+        "staff-panel",
+        "chat-tab",
+        "staff-tab",
+        "Staff panel",
+        "pending-refunds",
+        "tickets-list",
+        "refunds-list",
+        "logs-summary",
+        "refresh-staff",
+        "/static/staff.js",
+    ):
+        assert forbidden not in html, forbidden
+
+
+def test_AUTH1b_staff_page_redirects_without_session_and_shows_when_signed_in(
+    tmp_path: Path,
+) -> None:
+    with _client(tmp_path) as client:
+        response = client.get("/staff", follow_redirects=False)
+        assert response.status_code == 303
+        assert response.headers["location"] == "/staff/login"
+
+        login_page = client.get("/staff/login")
+        assert login_page.status_code == 200
+        for marker in (
+            'id="login-form"',
+            'id="username-input"',
+            'id="password-input"',
+            'id="login-status"',
+            'id="sign-in-button"',
+            "/static/login.js",
+        ):
+            assert marker in login_page.text, marker
+
+        _login(client)
+        staff_page = client.get("/staff", follow_redirects=False)
+        assert staff_page.status_code == 200
+        assert 'id="staff-panel"' in staff_page.text
+        already_in = client.get("/staff/login", follow_redirects=False)
+        assert already_in.status_code == 303
+        assert already_in.headers["location"] == "/staff"
+
+    with _client(tmp_path, auth=StaffAuth.from_env({})) as locked:
+        response = locked.get("/staff", follow_redirects=False)
+        assert response.status_code == 303
+        assert response.headers["location"] == "/staff/login"
+        assert locked.get("/staff/login").status_code == 200
+
+
+def test_AUTH1c_staff_html_is_not_served_as_public_static(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        for path in ("/static/staff.html", "/static/login.html", "/static/index.html"):
+            assert client.get(path).status_code == 404
+        assert client.get("/static/styles.css").status_code == 200
+        assert client.get("/static/app.js").status_code == 200
+        assert client.get("/static/login.js").status_code == 200
+        assert client.get("/static/staff.js").status_code == 200
+
+
+def test_AUTH4a_staff_page_contains_panel_only_and_logout(tmp_path: Path) -> None:
+    with _client(tmp_path) as client:
+        _login(client)
+        page = client.get("/staff")
+
+    assert page.status_code == 200
+    html = page.text
+    for marker in (
+        'id="staff-panel"',
+        'id="pending-refunds"',
+        'id="tickets-list"',
+        'id="refunds-list"',
+        'id="logs-summary"',
+        'id="refresh-staff"',
+        'id="staff-status"',
+        'id="staff-user"',
+        'id="logout-button"',
+        "Logout",
+        "/static/staff.js",
+    ):
+        assert marker in html, marker
+    for forbidden in (
+        'id="chat-form"',
+        'id="message-input"',
+        'id="new-chat"',
+        'id="messages"',
+        "/static/app.js",
+    ):
+        assert forbidden not in html, forbidden
+
+
+def test_AUTH4b_browser_assets_are_relative_safe_and_text_only() -> None:
+    root = Path(__file__).resolve().parents[1]
+    templates = root / "templates"
+    frontend = root / "frontend"
+    combined = "\n".join(
+        (templates / name).read_text(encoding="utf-8")
+        for name in ("index.html", "login.html", "staff.html")
+    ) + "\n" + "\n".join(
+        (frontend / name).read_text(encoding="utf-8")
+        for name in ("app.js", "login.js", "staff.js", "styles.css")
+    )
+
+    for forbidden in (
+        "GOOGLE_API_KEY",
+        "GROQ_API_KEY",
+        "LANGSMITH",
+        "API_KEY",
+        "Authorization",
+        "Bearer ",
+        "sk-",
+        "AIza",
+        "SESSION_SECRET",
+        "STAFF_ACCOUNTS",
+        "http://",
+        "https://",
+        "innerHTML",
+        "outerHTML",
+        "insertAdjacentHTML",
+        "document.write",
+        "eval(",
+        "new Function",
+    ):
+        assert forbidden not in combined, forbidden
+
+    for script_name in ("app.js", "login.js", "staff.js"):
+        script = (frontend / script_name).read_text(encoding="utf-8")
+        calls = re.findall(r"""fetch\(\s*(["'])(.*?)\1""", script)
+        assert calls, script_name
+        assert all(path.startswith("/") for _, path in calls), script_name
+        assert "textContent" in script or script_name == "login.js"
+
+    staff_script = (frontend / "staff.js").read_text(encoding="utf-8")
+    assert 'fetch("/approve"' in staff_script
+    assert 'fetch("/tickets"' in staff_script
+    assert 'fetch("/refunds"' in staff_script
+    assert 'fetch("/logs/summary"' in staff_script
+    assert 'fetch("/auth/logout"' in staff_script
+    assert "/staff/login" in staff_script
+    assert "401" in staff_script
+    assert "setInterval" in staff_script and "3000" in staff_script
+
+
+def test_AUTH4c_login_script_validates_and_posts_to_auth_login() -> None:
+    root = Path(__file__).resolve().parents[1]
+    script = (root / "frontend" / "login.js").read_text(encoding="utf-8")
+    html = (root / "templates" / "login.html").read_text(encoding="utf-8")
+
+    for marker in (
+        "preventDefault",
+        ".trim()",
+        'fetch("/auth/login"',
+        "username",
+        "password",
+        "/staff",
+        "catch",
+        "error",
+    ):
+        assert marker in script, marker
+    assert "crypto.randomUUID" not in script
+    assert 'autocomplete="username"' in html
+    assert 'autocomplete="current-password"' in html
+    assert 'type="password"' in html
+    assert 'role="alert"' in html
