@@ -1,7 +1,7 @@
 # Spec: Staff-only panel authentication
 
 - Feature: 10 Staff authentication
-- Status: Checked
+- Status: Done
 <!-- Draft = being written. Checked = you checked it against the brief. Done = merged. -->
 
 > A spec says WHAT and WHY. Do not write code, file names or libraries here.
@@ -70,3 +70,4 @@ QuickBasket customers must be able to use the support chat without seeing staff 
 
 ## 8. Change log
 - v1 (2026-12-19): first staff authentication and page-separation spec.
+- v2 (2026-12-19): implemented and verified; all staff-auth, frontend, API and regression tests pass.
