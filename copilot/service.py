@@ -238,7 +238,10 @@ class ChatService:
                 raise ApprovalPendingError(
                     "A refund is waiting for staff approval in this chat."
                 )
-            config = {"configurable": {"thread_id": thread_id}}
+            config = {
+                "configurable": {"thread_id": thread_id},
+                "max_concurrency": 1,
+            }
             payload: Any = {"messages": [HumanMessage(content=message)]}
             return self._run(thread_id, payload, config)
 
@@ -256,6 +259,9 @@ class ChatService:
                 )
             decision_payload = _decision_payload(normalized, reason)
             decisions = [dict(decision_payload) for _ in actions]
-            config = {"configurable": {"thread_id": thread_id}}
+            config = {
+                "configurable": {"thread_id": thread_id},
+                "max_concurrency": 1,
+            }
             payload: Any = Command(resume={"decisions": decisions})
             return self._run(thread_id, payload, config)
