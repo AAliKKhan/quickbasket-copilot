@@ -102,6 +102,7 @@ def test_FRONTEND2a_staff_script_posts_decisions_and_polls_relative_endpoints() 
         'fetch("/approve"',
         'fetch("/tickets"',
         'fetch("/refunds"',
+        'fetch("/pending-refunds"',
         'fetch("/logs/summary"',
         'fetch("/auth/logout"',
     ):

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
+from langchain_core.messages import AIMessage
 
 from copilot.api import create_app
 from copilot.auth import (
@@ -241,6 +242,46 @@ def test_AUTH3b_staff_apis_work_after_login(tmp_path: Path) -> None:
             json={"thread_id": "t-1", "decision": "approve", "reason": ""},
         )
         assert approval.status_code == 409
+
+
+def test_AUTH4d_pending_refunds_are_listed_only_to_staff(tmp_path: Path) -> None:
+    args = {"order_id": "QB-1001", "sku": "F-102", "reason": "damaged"}
+    call = AIMessage(
+        content="",
+        tool_calls=[{"name": "issue_refund", "args": args, "id": "call_1"}],
+    )
+    script = [call, "Refund approved and paid."]
+    with _client(tmp_path, script=script) as client:
+        assert client.get("/pending-refunds").status_code == 401
+        chat = client.post(
+            "/chat",
+            json={"thread_id": "chat-waiting", "message": "Please refund the damaged milk"},
+        )
+        assert chat.status_code == 200
+        assert chat.json()["status"] == "pending_approval"
+
+        _login(client)
+        response = client.get("/pending-refunds")
+        assert response.status_code == 200
+        pending = response.json()
+        assert len(pending) == 1
+        assert pending[0]["thread_id"] == "chat-waiting"
+        assert pending[0]["order_id"] == "QB-1001"
+        assert pending[0]["sku"] == "F-102"
+        assert pending[0]["reason"] == "damaged"
+        assert pending[0]["amount"] == 520
+        assert client.get("/refunds").json() == []
+
+        approved = client.post(
+            "/approve",
+            json={"thread_id": "chat-waiting", "decision": "approve", "reason": ""},
+        )
+        assert approved.status_code == 200
+        assert client.get("/pending-refunds").json() == []
+
+    with _client(tmp_path, auth=StaffAuth.from_env({})) as locked:
+        _login(locked)
+        assert locked.get("/pending-refunds").status_code == 401
 
 
 def test_AUTH3c_chat_stays_public_without_staff_session(tmp_path: Path) -> None:
