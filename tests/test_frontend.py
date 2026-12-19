@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from copilot.api import create_app
+from copilot.auth import StaffAuth, hash_password
 from copilot.store import Store
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -268,7 +269,15 @@ def test_ENTRY1b_customer_entry_reveals_chat_and_back_returns_to_landing() -> No
 def test_ENTRY1c_staff_entry_links_to_staff_route_which_redirects_to_login(
     tmp_path: Path,
 ) -> None:
-    with _client(tmp_path) as client:
+    app = create_app(
+        store=Store(today="2026-12-21"),
+        log_path=tmp_path / "copilot.jsonl",
+        staff_auth=StaffAuth(
+            accounts={"staff": hash_password("correct-horse-battery", iterations=1_000)},
+            session_secret="test-session-secret-that-is-long-enough",
+        ),
+    )
+    with TestClient(app) as client:
         page = client.get("/")
         assert 'id="staff-entry"' in page.text
         assert 'href="/staff"' in page.text
@@ -281,7 +290,11 @@ def test_ENTRY1c_staff_entry_links_to_staff_route_which_redirects_to_login(
         assert login.status_code == 200
         assert 'id="login-form"' in login.text
 
-        _login(client)
+        signed_in = client.post(
+            "/auth/login",
+            json={"username": "staff", "password": "correct-horse-battery"},
+        )
+        assert signed_in.status_code == 200
         panel = client.get("/staff", follow_redirects=False)
         assert panel.status_code == 200
         assert 'id="staff-panel"' in panel.text

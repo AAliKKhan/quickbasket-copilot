@@ -19,13 +19,34 @@
   </header>
 
   <main class="shell">
-    <section id="chat-panel" class="panel" aria-label="Customer support chat">
+    <section id="entry-screen" class="panel entry-panel" aria-labelledby="entry-title">
+      <p class="entry-kicker">QuickBasket Support</p>
+      <h2 id="entry-title">How would you like to continue?</h2>
+      <p class="entry-copy">Choose the customer chat or the staff sign-in area.</p>
+      <div class="entry-actions">
+        <div class="entry-card">
+          <h3>Customer</h3>
+          <p>Chat with the support copilot about orders, products, policies and refunds.</p>
+          <button id="customer-entry" class="button button-primary entry-button" type="button">Customer chat</button>
+        </div>
+        <div class="entry-card">
+          <h3>Staff</h3>
+          <p>Sign in to review waiting refunds and support requests.</p>
+          <a id="staff-entry" class="button button-secondary entry-button" href="/staff" role="button">Staff login</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="chat-panel" class="panel" aria-label="Customer support chat" hidden>
       <div class="thread-bar">
         <div class="thread-info">
           <span class="thread-label">Chat thread</span>
           <code id="thread-id" class="thread-value"></code>
         </div>
-        <button id="new-chat" class="button button-secondary" type="button">New chat</button>
+        <div class="thread-actions">
+          <button id="back-to-entry" class="button button-secondary" type="button">Back</button>
+          <button id="new-chat" class="button button-secondary" type="button">New chat</button>
+        </div>
       </div>
 
       <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
