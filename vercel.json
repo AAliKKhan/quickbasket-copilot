@@ -3,7 +3,7 @@
   "functions": {
     "main.py": {
       "maxDuration": 60,
-      "includeFiles": "{frontend/**,data/**,copilot/**}"
+      "includeFiles": "{templates/**,frontend/**,data/**,copilot/**}"
     }
   }
 }
