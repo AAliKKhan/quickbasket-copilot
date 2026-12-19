@@ -27,11 +27,13 @@ QuickBasket customers must be able to use the support chat without seeing staff 
 - AUTH3-a: `GET /` and `POST /chat` remain public and keep their existing behaviour. The chat endpoint must not expose staff-only data.
 - AUTH4: The staff page keeps the existing staff panel behaviour only: waiting refunds with Approve and Reject controls and rejection reason, tickets, paid refunds, log summary, Refresh, three-second polling, and a Logout control. It has no customer chat composer.
 - AUTH4-a: When any staff request receives 401, the browser stops showing staff data and redirects to `/staff/login`. All browser requests remain same-origin relative paths, render dynamic text safely, and contain no API key, session secret, external URL or CDN dependency.
+- AUTH4-d: The staff waiting-refunds list is loaded from a staff-authenticated endpoint that lists refund requests currently waiting for a decision, including their thread IDs, so staff can review them from the separate staff page. The list is empty when nothing is waiting and updates after each decision.
 - AUTH4-b: Login and staff pages work on desktop and narrow screens, have labelled controls, visible focus styles and readable contrast, with no build step.
 - AUTH5: Existing chat guardrails, refund approval rules, logs, API payloads and tests remain valid. Staff API tests authenticate as a test staff member; no security or guardrail test is weakened.
 
 ## 4. Acceptance criteria
 - AUTH1-a: Given an unauthenticated visitor, when they request `/staff`, then the response redirects to `/staff/login` and does not include staff panel content; given a signed-in staff member, when they request `/staff`, then they receive the staff page.
+- AUTH4-d: Given a refund is waiting for approval, when signed-in staff load or refresh `/staff`, then the waiting list shows it with its thread ID and Approve/Reject controls; when no refund is waiting, the list is empty; without a staff session the pending-list endpoint returns 401.
 - AUTH1-b: Given any visitor, when they request a static path for the staff HTML page, then the response is not found or otherwise does not expose the protected page.
 - AUTH1-c: Given the public chat page at `/`, when inspected, then it has the chat form and no staff panel, staff endpoints controls, or chat/staff tab navigation.
 - AUTH2-a: Given configured hashed staff accounts, when the correct password is verified, then it succeeds; when a wrong password is verified, then it fails; given no authentication configuration, when staff login is attempted, then access is refused.
@@ -71,3 +73,4 @@ QuickBasket customers must be able to use the support chat without seeing staff 
 ## 8. Change log
 - v1 (2026-12-19): first staff authentication and page-separation spec.
 - v2 (2026-12-19): implemented and verified; all staff-auth, frontend, API and regression tests pass.
+- v3 (2026-12-19): clarified that the separate staff page loads waiting refunds from a protected pending-refund list endpoint.

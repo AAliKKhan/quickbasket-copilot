@@ -14,7 +14,7 @@ Split the single tabbed page into three pages: public chat at `/`, login at `/st
 | `copilot/auth.py` | New | PBKDF2 password hashing/verification, environment loading, signed session creation/verification, `hash-password` CLI. |
 | `copilot/api.py` | Changed | Login/logout/me routes, protected staff page route, staff dependency, protected staff APIs, serve HTML from templates while keeping static assets under `/static`. |
 | `frontend/app.js` | Changed | Chat-only browser script; removes staff panel logic and tab switching. |
-| `frontend/staff.js` | New | Staff panel refresh/polling, approve/reject, logout, 401 redirect to login. |
+| `frontend/staff.js` | New | Staff panel refresh/polling, pending-refund loading, approve/reject, logout, 401 redirect to login. |
 | `frontend/login.js` | New | Login form validation, relative `POST /auth/login`, success redirect to `/staff`, friendly errors. |
 | `frontend/styles.css` | Changed | Styles for login page, staff page and public chat page; preserves responsive/accessibility rules. |
 | `frontend/index.html` | Deleted | Chat HTML moves to `templates/index.html`. |
@@ -58,6 +58,8 @@ Split the single tabbed page into three pages: public chat at `/`, login at `/st
 | `GET /auth/me` | request cookie | `{username}` or 401 | AUTH2-b |
 | `GET /staff` | request cookie | staff HTML or redirect to `/staff/login` | AUTH1-a, AUTH1-b |
 | `GET /staff/login` | request cookie | login HTML, or redirect to `/staff` when signed in | AUTH1-a |
+| `GET /pending-refunds` | valid staff cookie | list of waiting refund actions including `thread_id`; 401 without session | AUTH4-d |
+| `ChatService.list_pending_refunds()` | none | snapshot of pending refund actions with thread IDs | AUTH4-d |
 | `POST /approve`, `GET /tickets`, `GET /refunds`, `GET /logs/summary` | valid staff cookie | existing responses; 401 without session | AUTH3, AUTH3-b |
 | `python -m copilot.auth hash-password` | interactive password twice | one environment-ready hash to stdout | AUTH2 |
 
@@ -81,6 +83,7 @@ Split the single tabbed page into three pages: public chat at `/`, login at `/st
 | `test_AUTH4a_staff_page_contains_panel_only_and_logout` | AUTH4 | `tests/test_staff_auth.py` |
 | `test_AUTH4b_browser_assets_are_relative_safe_and_text_only` | AUTH4-a | `tests/test_staff_auth.py`, `tests/test_frontend.py` |
 | `test_AUTH4c_login_script_validates_and_posts_to_auth_login` | AUTH4-a, AUTH4-c | `tests/test_staff_auth.py` |
+| `test_AUTH4d_pending_refunds_are_listed_only_to_staff` | AUTH4-d | `tests/test_staff_auth.py` |
 | Existing frontend tests updated for separated views | AUTH1, AUTH4, AUTH4-b | `tests/test_frontend.py` |
 | Existing API tests use authenticated client for staff routes | AUTH5, AUTH3-b | `tests/test_api.py` |
 
