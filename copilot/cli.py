@@ -24,6 +24,7 @@ from copilot.tickets import (
     TicketDesk,
     approve_refund_ticket,
     reject_refund_ticket,
+    reply_timing,
 )
 from copilot.triage import triage_message
 
@@ -224,9 +225,18 @@ def _staff_tickets_command(desk: TicketDesk) -> int:
         return 0
     for ticket in tickets:
         order = ticket.get("order_id") or "-"
+        timing = reply_timing(ticket)
+        target = (
+            f"{timing['reply_target_hours']}h"
+            if timing["reply_target_hours"] is not None
+            else "-"
+        )
+        due = timing["reply_due_at"] or "-"
+        overdue = "yes" if timing["overdue"] else "no"
         _say(
             f"{ticket['ticket_id']} | {ticket['priority']} | {ticket['status']} | "
             f"{ticket['category']} | {ticket['customer_id']} | order: {order} | "
+            f"reply target: {target} | reply due: {due} | overdue: {overdue} | "
             f"{ticket['summary']}"
         )
     return 0
@@ -237,7 +247,7 @@ def _staff_ticket_command(desk: TicketDesk, ticket_id: str) -> int:
     if ticket is None:
         _say(f"Ticket '{ticket_id}' was not found.")
         return 1
-    for key, value in ticket.items():
+    for key, value in {**ticket, **reply_timing(ticket)}.items():
         rendered = "None" if value is None else str(value)
         _say(f"{key}: {rendered}")
     return 0
