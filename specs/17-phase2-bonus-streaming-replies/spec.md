@@ -1,7 +1,7 @@
 # Spec: Streaming replies bonus (Phase 2)
 
 - Feature: 17 Phase 2 bonus: Streaming replies
-- Status: Draft
+- Status: Done
 
 > A spec says WHAT and WHY. Do not write code, file names or libraries here.
 
