@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import os
+import sys
 
 from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage
 from langchain_core.rate_limiters import InMemoryRateLimiter
+from langchain_google_genai import GoogleGenerativeAIEmbeddings
+from qdrant_client import QdrantClient
 
 PROVIDER_KEYS: dict[str, str] = {
     "groq": "GROQ_API_KEY",
@@ -16,6 +19,9 @@ PROVIDER_KEYS: dict[str, str] = {
 }
 
 MAX_RETRIES = 3
+DEFAULT_EMBEDDING_MODEL = "gemini-embedding-001"
+DEFAULT_EMBEDDING_DIM = 768
+DEFAULT_QDRANT_PATH = "qdrant_data"
 
 
 def store_today() -> str:
@@ -84,7 +90,72 @@ def get_model(model: str | None = None) -> BaseChatModel:
     )
 
 
+def _embedding_dim() -> int:
+    raw = os.getenv("EMBEDDING_DIM", str(DEFAULT_EMBEDDING_DIM)).strip()
+    try:
+        dim = int(raw)
+    except ValueError as exc:
+        raise RuntimeError(
+            f"EMBEDDING_DIM must be a whole number, got {raw!r}."
+        ) from exc
+    if dim <= 0:
+        raise RuntimeError("EMBEDDING_DIM must be greater than 0.")
+    return dim
+
+
+def get_embeddings() -> GoogleGenerativeAIEmbeddings:
+    """Create the Google embedding model from the Phase 2 settings."""
+    load_dotenv()
+    model = (
+        os.getenv("EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL).strip()
+        or DEFAULT_EMBEDDING_MODEL
+    )
+    api_key = os.getenv("GOOGLE_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError(
+            "GOOGLE_API_KEY is missing. Paste your Google API key into your .env file."
+        )
+    return GoogleGenerativeAIEmbeddings(
+        model=model,
+        output_dimensionality=_embedding_dim(),
+        google_api_key=api_key,
+    )
+
+
+def get_vector_client() -> QdrantClient:
+    """Create the Qdrant client for Qdrant Cloud or the local folder."""
+    load_dotenv()
+    url = os.getenv("QDRANT_URL", "").strip()
+    if url:
+        api_key = os.getenv("QDRANT_API_KEY", "").strip() or None
+        return QdrantClient(url=url, api_key=api_key)
+    path = os.getenv("QDRANT_PATH", DEFAULT_QDRANT_PATH).strip() or DEFAULT_QDRANT_PATH
+    return QdrantClient(path=path)
+
+
+def rag_check() -> int:
+    """Print the embedding length and Qdrant status for the `rag` command."""
+    client: QdrantClient | None = None
+    try:
+        embeddings = get_embeddings()
+        client = get_vector_client()
+        vector = embeddings.embed_query("QuickBasket help center setup check")
+        client.get_collections()
+    except Exception as error:
+        print(f"Error: {error}")
+        return 1
+    finally:
+        close = getattr(client, "close", None)
+        if callable(close):
+            close()
+    print(f"Embedding length: {len(vector)}")
+    print("Qdrant OK")
+    return 0
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "rag":
+        raise SystemExit(rag_check())
     try:
         chat_model = get_model()
         reply = chat_model.invoke(
