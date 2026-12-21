@@ -1,5 +1,7 @@
 # Phase 2 Bonus: Staff Web Page
 
+- Status: Done
+
 ## Goal
 
 Let signed-in staff handle Phase 2 customer tickets from the existing staff web page: see active tickets, reply to customers, and approve or reject refund-review tickets. The page must use the existing staff login and the Phase 2 ticket desk instead of duplicating business rules in the browser.
