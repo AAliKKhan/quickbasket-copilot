@@ -46,7 +46,13 @@ from copilot.service import (
     normalize_decision,
 )
 from copilot.store import Store, configured_db_path
-from copilot.tickets import TicketDesk, detect_handover
+from copilot.tickets import (
+    TicketDesk,
+    approve_refund_ticket,
+    detect_handover,
+    reject_refund_ticket,
+    reply_timing,
+)
 
 DEFAULT_LOG_PATH = os.environ.get(
     "COPILOT_LOG_PATH",
@@ -77,6 +83,14 @@ class ApproveRequest(BaseModel):
     reason: str | None = ""
 
 
+class StaffReplyRequest(BaseModel):
+    text: str
+
+
+class StaffRejectRequest(BaseModel):
+    reason: str
+
+
 class CustomerLoginRequest(BaseModel):
     customer_id: str
     last4: str
@@ -95,6 +109,14 @@ LOGIN_LOCKED_DETAIL = "Too many login attempts. Please try again later."
 CHAT_LIMITED_DETAIL = "You have sent too many messages. Please wait a few minutes and try again."
 CUSTOMER_LOGIN_REQUIRED_DETAIL = "Customer login required."
 FOOTER_SENTENCE = "Our team replies within 24 hours."
+
+
+def _ticket_action_response(result: dict[str, Any]) -> dict[str, Any]:
+    if result.get("ok"):
+        return result
+    message = str(result.get("error") or "Ticket action failed.")
+    status_code = 404 if "was not found" in message else 400
+    raise HTTPException(status_code=status_code, detail=message)
 
 
 class _CustomerSessions:
@@ -618,6 +640,44 @@ def create_app(
             return backend.store().list_tickets()
         except RuntimeError as error:
             raise HTTPException(status_code=503, detail=str(error)) from error
+
+    @app.get("/staff/tickets")
+    def staff_tickets(_staff: str = Depends(require_staff)) -> list[dict[str, Any]]:
+        desk = backend.desk()
+        return [
+            {**ticket, **reply_timing(ticket)}
+            for ticket in desk.open_tickets()
+        ]
+
+    @app.post("/staff/tickets/{ticket_id}/reply")
+    def staff_ticket_reply(
+        ticket_id: str,
+        payload: StaffReplyRequest,
+        _staff: str = Depends(require_staff),
+    ) -> dict[str, Any]:
+        text = payload.text.strip()
+        if not text:
+            raise HTTPException(status_code=400, detail="Reply text is required.")
+        return _ticket_action_response(backend.desk().reply(ticket_id, text))
+
+    @app.post("/staff/tickets/{ticket_id}/approve")
+    def staff_ticket_approve(
+        ticket_id: str,
+        _staff: str = Depends(require_staff),
+    ) -> dict[str, Any]:
+        return _ticket_action_response(
+            approve_refund_ticket(backend.desk(), backend.store(), ticket_id)
+        )
+
+    @app.post("/staff/tickets/{ticket_id}/reject")
+    def staff_ticket_reject(
+        ticket_id: str,
+        payload: StaffRejectRequest,
+        _staff: str = Depends(require_staff),
+    ) -> dict[str, Any]:
+        return _ticket_action_response(
+            reject_refund_ticket(backend.desk(), ticket_id, payload.reason)
+        )
 
     @app.get("/refunds")
     def refunds(_staff: str = Depends(require_staff)) -> list[dict[str, Any]]:
