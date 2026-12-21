@@ -188,6 +188,77 @@ h1 {
   padding: 1.25rem;
 }
 
+.login-panel {
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.login-panel h2 {
+  margin-bottom: 0;
+  color: var(--green-900);
+  font-size: 1.35rem;
+}
+
+.typing-note {
+  margin: 0.65rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-style: italic;
+}
+
+.message-sources {
+  margin-top: 0.6rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.88rem;
+}
+
+.message-sources-label {
+  display: block;
+  margin-bottom: 0.2rem;
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.source-list {
+  margin: 0;
+  padding-left: 1.15rem;
+}
+
+.source-item {
+  overflow-wrap: anywhere;
+}
+
+.message-ticket {
+  margin: 0.55rem 0 0;
+  padding: 0.4rem 0.55rem;
+  border-radius: 8px;
+  background: var(--green-100);
+  color: var(--green-900);
+  font-size: 0.88rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.tickets-panel {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.tickets-panel h2 {
+  margin-bottom: 0;
+  color: var(--green-900);
+  font-size: 1.15rem;
+}
+
+.ticket-card {
+  overflow-wrap: anywhere;
+}
+
 .thread-bar,
 .staff-toolbar {
   display: flex;
@@ -617,6 +688,14 @@ input:focus-visible {
 
   .panel {
     padding: 0.9rem;
+  }
+
+  .login-panel {
+    max-width: 100%;
+  }
+
+  .thread-actions .button {
+    flex: 1 1 auto;
   }
 
   .thread-bar,

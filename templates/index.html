@@ -37,19 +37,48 @@
       </div>
     </section>
 
+    <section id="login-panel" class="panel login-panel" aria-labelledby="customer-login-title" hidden>
+      <div class="thread-bar">
+        <div class="thread-info">
+          <span class="thread-label">Customer sign in</span>
+          <h2 id="customer-login-title">Customer login</h2>
+        </div>
+        <button id="login-back" class="button button-secondary" type="button">Back</button>
+      </div>
+      <p class="form-hint">Use your customer ID and the last 4 phone digits on your account.</p>
+
+      <form id="customer-login-form" novalidate>
+        <label for="customer-id-input" class="field">
+          Customer ID
+          <input id="customer-id-input" name="customer_id" type="text" autocomplete="username" autocapitalize="characters" spellcheck="false" maxlength="40" required>
+        </label>
+        <label for="last4-input" class="field">
+          Last 4 phone digits
+          <input id="last4-input" name="last4" type="text" inputmode="numeric" autocomplete="off" maxlength="8" required>
+        </label>
+        <button id="customer-login-button" class="button button-primary button-wide" type="submit">Log in</button>
+        <p id="login-status" class="status-line form-status" role="alert" aria-live="assertive"></p>
+      </form>
+    </section>
+
     <section id="chat-panel" class="panel" aria-label="Customer support chat" hidden>
       <div class="thread-bar">
         <div class="thread-info">
-          <span class="thread-label">Chat thread</span>
+          <span class="thread-label">Signed in as <strong id="customer-name"></strong></span>
           <code id="thread-id" class="thread-value"></code>
         </div>
         <div class="thread-actions">
-          <button id="back-to-entry" class="button button-secondary" type="button">Back</button>
+          <button id="my-tickets" class="button button-secondary" type="button">My tickets</button>
+          <button id="talk-to-person" class="button button-secondary" type="button" data-reason="asked_for_human">Talk to a person</button>
           <button id="new-chat" class="button button-secondary" type="button">New chat</button>
+          <button id="customer-logout" class="button button-secondary" type="button">Log out</button>
+          <button id="back-to-entry" class="button button-secondary" type="button">Back</button>
         </div>
       </div>
 
       <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
+
+      <p id="typing-status" class="typing-note" role="status" aria-live="polite" hidden>typing...</p>
 
       <form id="chat-form" class="chat-form">
         <label for="message-input">Message</label>
@@ -58,6 +87,18 @@
           <button id="send-button" class="button button-primary" type="submit">Send</button>
         </div>
       </form>
+
+      <section id="my-tickets-panel" class="tickets-panel" aria-labelledby="my-tickets-title" hidden>
+        <div class="thread-bar">
+          <div class="thread-info">
+            <span class="thread-label">Your support requests</span>
+            <h2 id="my-tickets-title">My tickets</h2>
+          </div>
+          <button id="close-tickets" class="button button-secondary" type="button">Back to chat</button>
+        </div>
+        <p id="tickets-status" class="status-line" role="status" aria-live="polite"></p>
+        <div id="my-ticket-list" class="card-list"></div>
+      </section>
     </section>
   </main>
 </body>

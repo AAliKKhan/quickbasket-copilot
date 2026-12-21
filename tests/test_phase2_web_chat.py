@@ -114,7 +114,7 @@ def test_W5_my_tickets_view_lists_safe_ticket_fields_and_empty_state(
     for marker in (
         'id="my-tickets"',
         'id="my-tickets-panel"',
-        'id="my-tickets-list"',
+        'id="my-ticket-list"',
         "My tickets",
         'id="close-tickets"',
     ):
