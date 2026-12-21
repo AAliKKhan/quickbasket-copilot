@@ -11,7 +11,7 @@ from langchain_core.embeddings import Embeddings
 from langchain_qdrant import QdrantVectorStore
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, VectorParams
+from qdrant_client.models import Distance, Filter, FilterSelector, VectorParams
 
 DEFAULT_HELP_FOLDER = "data/help"
 DEFAULT_COLLECTION = "quickbasket_help"
@@ -128,6 +128,13 @@ def build_index(
     chunks = split_pages(pages)
     dim = len(embeddings.embed_query("QuickBasket help center dimension check"))
     if client.collection_exists(collection):
+        try:
+            client.delete(
+                collection_name=collection,
+                points_selector=FilterSelector(filter=Filter()),
+            )
+        except Exception:
+            pass
         client.delete_collection(collection_name=collection)
     client.create_collection(
         collection_name=collection,
