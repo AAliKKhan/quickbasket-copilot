@@ -144,8 +144,8 @@ def stream_chat(
 
 def test_STREAM1_backend_streams_deltas_and_done_with_sources(tmp_path: Path) -> None:
     reply = (
-        "Refunds are paid within seven working days after staff approval "
-        "for your QuickBasket order."
+        "According to Refund policy - QuickBasket, refunds take up to "
+        "seven working days for your order."
     )
     script = [tool_call("search_help", {"query": "refund time"}), reply]
     with customer_api(tmp_path, script) as (client, model, _, log_path):
