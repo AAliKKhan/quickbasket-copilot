@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +37,13 @@ MOVES: dict[str, set[str]] = {
     "waiting_on_customer": {"in_progress", "resolved"},
     "resolved": {"closed", "in_progress"},
     "closed": set(),
+}
+
+REPLY_TARGET_HOURS: dict[str, int] = {
+    "urgent": 1,
+    "high": 4,
+    "normal": 24,
+    "low": 48,
 }
 
 _CATEGORIES: tuple[str, ...] = (
@@ -104,6 +111,69 @@ def _normalize_ticket_id(ticket_id: str) -> str | None:
 
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
+
+
+def _now_datetime() -> datetime:
+    return datetime.fromisoformat(_now())
+
+
+def _parse_timestamp(value: Any) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def reply_target_hours(priority: str) -> int | None:
+    return REPLY_TARGET_HOURS.get(priority)
+
+
+def reply_due_at(ticket: dict[str, Any]) -> datetime | None:
+    created = _parse_timestamp(ticket.get("created_at"))
+    hours = reply_target_hours(str(ticket.get("priority", "")))
+    if created is None or hours is None:
+        return None
+    return created + timedelta(hours=hours)
+
+
+def _comparable_times(first: datetime, second: datetime) -> tuple[datetime, datetime]:
+    if first.tzinfo is None and second.tzinfo is not None:
+        return first, second.astimezone().replace(tzinfo=None)
+    if first.tzinfo is not None and second.tzinfo is None:
+        return first, second.replace(tzinfo=first.tzinfo)
+    return first, second
+
+
+def is_overdue(ticket: dict[str, Any], now: datetime | None = None) -> bool:
+    if ticket.get("status") not in ("open", "in_progress"):
+        return False
+    if ticket.get("staff_reply"):
+        return False
+    due = reply_due_at(ticket)
+    if due is None:
+        return False
+    current = now if now is not None else _now_datetime()
+    current, due = _comparable_times(current, due)
+    return current >= due
+
+
+def reply_timing(
+    ticket: dict[str, Any], now: datetime | None = None
+) -> dict[str, Any]:
+    due = reply_due_at(ticket)
+    return {
+        "reply_target_hours": reply_target_hours(str(ticket.get("priority", ""))),
+        "reply_due_at": due.isoformat(timespec="seconds") if due is not None else None,
+        "overdue": is_overdue(ticket, now),
+    }
+
+
+def _priority_index(priority: str) -> int:
+    if priority in PRIORITY_ORDER:
+        return PRIORITY_ORDER.index(priority)
+    return -1
 
 
 def _higher_priority(first: str, second: str) -> str:
@@ -356,14 +426,15 @@ class TicketDesk:
                 if ticket["customer_id"] == customer
             ]
 
-    def open_tickets(self) -> list[dict[str, Any]]:
+    def open_tickets(self, now: datetime | None = None) -> list[dict[str, Any]]:
         with self._lock:
             open_list = [
                 ticket for ticket in self._tickets.values() if _is_open(ticket)
             ]
             open_list.sort(
                 key=lambda ticket: (
-                    -PRIORITY_ORDER.index(ticket["priority"]),
+                    0 if is_overdue(ticket, now) else 1,
+                    -_priority_index(ticket["priority"]),
                     ticket["ticket_id"],
                 )
             )
