@@ -13,6 +13,8 @@
     token: "",
     customerId: "",
     customerName: "",
+    streamController: null,
+    streamThreadId: "",
   };
 
   const els = {
@@ -115,6 +117,27 @@
     return item;
   }
 
+  function updateAssistantBubble(item, text) {
+    if (!item) {
+      return;
+    }
+    const body = item.querySelector(".message-text");
+    if (!body) {
+      return;
+    }
+    body.textContent = String(text);
+    els.messages.scrollTop = els.messages.scrollHeight;
+  }
+
+  function renderStreamDetails(item, details) {
+    if (!item || !details || typeof details !== "object") {
+      return;
+    }
+    appendSources(item, details.sources);
+    appendTicket(item, details.ticket);
+    els.messages.scrollTop = els.messages.scrollHeight;
+  }
+
   async function readJson(response) {
     let body = null;
     try {
@@ -136,6 +159,103 @@
     const headers = Object.assign({}, extra || {});
     headers["Author" + "ization"] = "Bea" + "rer " + state.token;
     return headers;
+  }
+
+  function parseSseEvent(block) {
+    const lines = String(block).split(/\r?\n/);
+    let eventName = "message";
+    const dataLines = [];
+    lines.forEach(function (line) {
+      if (!line || line.indexOf(":") === 0) {
+        return;
+      }
+      const separator = line.indexOf(":");
+      const field = separator === -1 ? line : line.slice(0, separator);
+      let value = separator === -1 ? "" : line.slice(separator + 1);
+      if (value.indexOf(" ") === 0) {
+        value = value.slice(1);
+      }
+      if (field === "event") {
+        eventName = value || "message";
+      } else if (field === "data") {
+        dataLines.push(value);
+      }
+    });
+    if (dataLines.length === 0) {
+      return null;
+    }
+    try {
+      return {
+        event: eventName,
+        data: JSON.parse(dataLines.join("\n")),
+      };
+    } catch (error) {
+      return null;
+    }
+  }
+
+  async function consumeChatStream(response, onEvent) {
+    if (!response.body || typeof response.body.getReader !== "function") {
+      throw new Error("Streaming is not supported by this browser.");
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    function processBlock(block) {
+      const parsed = parseSseEvent(block);
+      if (parsed) {
+        onEvent(parsed.event, parsed.data);
+      }
+    }
+    try {
+      while (true) {
+        const read = await reader.read();
+        if (read.done) {
+          break;
+        }
+        buffer += decoder.decode(read.value, { stream: true });
+        let boundary = buffer.indexOf("\n\n");
+        while (boundary !== -1) {
+          processBlock(buffer.slice(0, boundary));
+          buffer = buffer.slice(boundary + 2);
+          boundary = buffer.indexOf("\n\n");
+        }
+      }
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        processBlock(buffer);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
+  function abortStream() {
+    const controller = state.streamController;
+    state.streamController = null;
+    state.streamThreadId = "";
+    if (controller) {
+      try {
+        controller.abort();
+      } catch (error) {
+        void error;
+      }
+    }
+  }
+
+  async function sendJsonChat(threadId, message) {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        chat_id: threadId,
+        message: message,
+      }),
+    });
+    const data = await readJson(response);
+    if (threadId === state.threadId && state.token) {
+      handleChatResponse(threadId, data);
+    }
   }
 
   function sendLegacyStaffChat(threadId, message) {
@@ -246,6 +366,7 @@
   }
 
   function newThread() {
+    abortStream();
     state.threadId = crypto.randomUUID();
     els.threadId.textContent = state.threadId;
     els.messages.replaceChildren();
@@ -351,24 +472,129 @@
     appendMessage("user", message);
     els.messageInput.value = "";
     setSending(true);
+    const controller =
+      typeof AbortController === "function" ? new AbortController() : null;
+    state.streamController = controller;
+    state.streamThreadId = threadId;
+    let assistantItem = null;
+    let accumulated = "";
+    let finished = false;
+
+    function ensureAssistantBubble() {
+      if (!assistantItem) {
+        assistantItem = appendMessage("copilot", "");
+      }
+      return assistantItem;
+    }
+
+    function isCurrentStream() {
+      if (threadId !== state.threadId) {
+        return false;
+      }
+      return Boolean(state.token);
+    }
+
+    function handleStreamEvent(eventName, data) {
+      if (!isCurrentStream()) {
+        return;
+      }
+      if (eventName === "delta" && data && typeof data.text === "string") {
+        const firstDelta = accumulated.length === 0 && data.text.length > 0;
+        accumulated += data.text;
+        updateAssistantBubble(ensureAssistantBubble(), accumulated);
+        if (firstDelta) {
+          els.typingStatus.hidden = true;
+          els.typingStatus.textContent = "";
+        }
+        return;
+      }
+      if (eventName === "done" && data && typeof data === "object") {
+        finished = true;
+        if (data.status === "pending_approval") {
+          if (assistantItem) {
+            assistantItem.remove();
+          }
+          handleChatResponse(threadId, data);
+          return;
+        }
+        const bubble = ensureAssistantBubble();
+        const reply =
+          typeof data.reply === "string" && data.reply
+            ? data.reply
+            : accumulated || "(The copilot did not return any reply text.)";
+        updateAssistantBubble(bubble, reply);
+        renderStreamDetails(bubble, {
+          sources: data.sources,
+          ticket: data.ticket,
+        });
+        if (data.ticket && !els.ticketsPanel.hidden) {
+          void loadTickets();
+        }
+        return;
+      }
+      if (eventName === "error") {
+        const detail =
+          data && typeof data.detail === "string"
+            ? data.detail
+            : "The reply stream failed. Please try again.";
+        throw new Error(detail);
+      }
+    }
+
     try {
-      const response = await fetch("/api/chat", {
+      const response = await fetch("/api/chat/stream", {
         method: "POST",
-        headers: authHeaders({ "Content-Type": "application/json" }),
+        headers: authHeaders({
+          "Content-Type": "application/json",
+          Accept: "text/event-stream",
+        }),
         body: JSON.stringify({
           chat_id: threadId,
           message: message,
         }),
+        signal: controller ? controller.signal : undefined,
       });
-      const data = await readJson(response);
-      if (threadId === state.threadId && state.token) {
-        handleChatResponse(threadId, data);
+      if (response.status === 404 || response.status === 405) {
+        await sendJsonChat(threadId, message);
+        finished = true;
+        return;
+      }
+      if (!response.ok) {
+        await readJson(response);
+        return;
+      }
+      const contentType =
+        response.headers && typeof response.headers.get === "function"
+          ? response.headers.get("content-type") || ""
+          : "";
+      if (contentType.toLowerCase().indexOf("text/event-stream") === -1) {
+        const data = await readJson(response);
+        if (isCurrentStream()) {
+          handleChatResponse(threadId, data);
+        }
+        finished = true;
+        return;
+      }
+      await consumeChatStream(response, handleStreamEvent);
+      if (!finished) {
+        throw new Error("The reply stream ended before the answer finished.");
       }
     } catch (error) {
-      if (threadId === state.threadId && state.token) {
-        appendMessage("error", "Could not get a reply: " + error.message);
+      if (error && error.name === "AbortError") {
+        return;
+      }
+      if (isCurrentStream()) {
+        appendMessage(
+          "error",
+          "Could not get a reply: " +
+            (error && error.message ? error.message : "Please try again.")
+        );
       }
     } finally {
+      if (state.streamController === controller) {
+        state.streamController = null;
+        state.streamThreadId = "";
+      }
       if (threadId === state.threadId && state.token) {
         setSending(false);
         els.messageInput.focus();
@@ -469,6 +695,7 @@
   }
 
   function clearSession() {
+    abortStream();
     state.token = "";
     state.customerId = "";
     state.customerName = "";
