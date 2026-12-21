@@ -38,7 +38,7 @@ from copilot.service import (
     NoPendingApprovalError,
     normalize_decision,
 )
-from copilot.store import Store
+from copilot.store import Store, configured_db_path
 from copilot.tickets import TicketDesk, detect_handover
 
 DEFAULT_LOG_PATH = os.environ.get(
@@ -254,7 +254,7 @@ class _Backend:
     def store(self) -> Store:
         with self._store_lock:
             if self._store is None:
-                self._store = Store()
+                self._store = Store(db_path=configured_db_path())
             return self._store
 
     def model(self) -> BaseChatModel:
@@ -271,7 +271,7 @@ class _Backend:
     def desk(self) -> TicketDesk:
         with self._desk_lock:
             if self._desk is None:
-                self._desk = TicketDesk(":memory:")
+                self._desk = TicketDesk(configured_db_path())
             return self._desk
 
     def search(self) -> HelpSearch:

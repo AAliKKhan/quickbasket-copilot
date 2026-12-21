@@ -1,7 +1,7 @@
-# Spec: Tickets, handover and staff desk (Phase 2 Feature 6)
+﻿# Spec: Tickets, handover and staff desk (Phase 2 Feature 6)
 
 - Feature: 14 Phase 2 Feature 6: Tickets, handover and staff desk
-- Status: Draft
+- Status: Done
 <!-- Draft = being written. Checked = you checked it against the brief. Done = merged. -->
 
 > A spec says WHAT and WHY. Do not write code, file names or libraries here.
@@ -17,8 +17,8 @@ QuickBasket staff need a reliable ticket desk that survives restarts. Customer c
 
 ## 3. Rules
 - T1: Tickets and refunds are saved in a SQLite database file named in the settings; a new desk or store opened on the same file sees earlier tickets, refunds and ticket numbering, and items already refunded stay refused.
-- T2: A ticket has number (`T-0001`), customer ID, optional order ID, category, priority, status, reason, summary (1–200 characters), masked chat summary (at most 500 characters), created and updated times, staff reply and internal note. A refund ticket also has SKU, amount and refund reason.
-- T3: Ticket statuses are `open`, `in_progress`, `waiting_on_customer`, `resolved`, `closed`, with only these changes allowed: `open` → `in_progress`, `waiting_on_customer`, `resolved`; `in_progress` → `waiting_on_customer`, `resolved`; `waiting_on_customer` → `in_progress`, `resolved`; `resolved` → `closed`, `in_progress`; `closed` → nothing. Invalid changes are refused clearly.
+- T2: A ticket has number (`T-0001`), customer ID, optional order ID, category, priority, status, reason, summary (1â€“200 characters), masked chat summary (at most 500 characters), created and updated times, staff reply and internal note. A refund ticket also has SKU, amount and refund reason.
+- T3: Ticket statuses are `open`, `in_progress`, `waiting_on_customer`, `resolved`, `closed`, with only these changes allowed: `open` â†’ `in_progress`, `waiting_on_customer`, `resolved`; `in_progress` â†’ `waiting_on_customer`, `resolved`; `waiting_on_customer` â†’ `in_progress`, `resolved`; `resolved` â†’ `closed`, `in_progress`; `closed` â†’ nothing. Invalid changes are refused clearly.
 - T4: Ticket reasons and default priorities are exactly `not_found` normal, `asked_for_human` normal, `refund_review` high, `safety` urgent, `legal` high, `chat_flagged` high, `tool_error` normal. A requested priority can raise but never lower the reason priority.
 - T5: Asking for a person is detected from the exact phrase list regardless of capital letters and extra spaces, after safety and legal checks.
 - T6: Every new customer ticket is triaged and keeps the higher of the reason priority and triage priority, with triage values stored; a triage failure still leaves the ticket with reason defaults.
@@ -74,3 +74,4 @@ QuickBasket staff need a reliable ticket desk that survives restarts. Customer c
 
 ## 8. Change log
 - v1 (2026-12-21): first version for Phase 2 Feature 6 based on the client brief and technical requirements.
+
