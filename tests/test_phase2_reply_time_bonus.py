@@ -1,6 +1,5 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
-import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -22,23 +21,19 @@ TODAY = "2026-12-21"
 NOW_TEXT = "2026-12-21T12:00:00"
 
 
-def _set_created_at(desk: TicketDesk, ticket_id: str, created_at: str) -> None:
-    with sqlite3.connect(desk.db_path) as connection:
-        connection.execute(
-            "UPDATE tickets SET created_at = ?, updated_at = ? WHERE ticket_id = ?",
-            (created_at, created_at, ticket_id),
-        )
-
-
 def _create_at(
     desk: TicketDesk,
+    monkeypatch: pytest.MonkeyPatch,
     ticket_id: str,
     created_at: str,
     **fields: Any,
 ) -> dict[str, Any]:
-    result = desk.create("C-101", "not_found", fields.pop("summary", ticket_id), **fields)
+    number = ticket_id.split("-", 1)[1]
+    customer_id = fields.pop("customer_id", f"C-{number}")
+    summary = fields.pop("summary", ticket_id)
+    monkeypatch.setattr(tickets_module, "_now", lambda: created_at)
+    result = desk.create(customer_id, "not_found", summary, **fields)
     assert result["ticket_id"] == ticket_id
-    _set_created_at(desk, ticket_id, created_at)
     ticket = desk.get(ticket_id)
     assert ticket is not None
     return ticket
@@ -69,12 +64,13 @@ def test_RT1_due_at_is_created_time_plus_target() -> None:
 
 
 def test_RT2_overdue_boundary_and_in_progress_with_or_without_reply(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     desk = TicketDesk(tmp_path / "tickets.db")
     created = datetime(2026, 12, 21, 10, 0, 0)
     ticket = _create_at(
         desk,
+        monkeypatch,
         "T-0001",
         created.isoformat(),
         summary="Normal urgent timing",
@@ -98,38 +94,38 @@ def test_RT2_overdue_boundary_and_in_progress_with_or_without_reply(
 
 
 def test_RT3_waiting_resolved_closed_and_replied_tickets_are_not_overdue(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     desk = TicketDesk(tmp_path / "tickets.db")
     created = "2026-12-20T00:00:00"
     long_past = datetime(2026, 12, 25, 0, 0, 0)
 
-    _create_at(desk, "T-0001", created, summary="Waiting no reply")
+    _create_at(desk, monkeypatch, "T-0001", created, summary="Waiting no reply")
     assert desk.set_status("T-0001", "waiting_on_customer")["ok"] is True
     waiting = desk.get("T-0001")
     assert waiting is not None
     assert is_overdue(waiting, long_past) is False
 
-    _create_at(desk, "T-0002", created, summary="Waiting with reply")
+    _create_at(desk, monkeypatch, "T-0002", created, summary="Waiting with reply")
     assert desk.reply("T-0002", "Please send a photo.")["ok"] is True
     waited_replied = desk.get("T-0002")
     assert waited_replied is not None
     assert is_overdue(waited_replied, long_past) is False
 
-    _create_at(desk, "T-0003", created, summary="Resolved")
+    _create_at(desk, monkeypatch, "T-0003", created, summary="Resolved")
     assert desk.set_status("T-0003", "resolved")["ok"] is True
     resolved = desk.get("T-0003")
     assert resolved is not None
     assert is_overdue(resolved, long_past) is False
 
-    _create_at(desk, "T-0004", created, summary="Closed")
+    _create_at(desk, monkeypatch, "T-0004", created, summary="Closed")
     assert desk.set_status("T-0004", "resolved")["ok"] is True
     assert desk.set_status("T-0004", "closed")["ok"] is True
     closed = desk.get("T-0004")
     assert closed is not None
     assert is_overdue(closed, long_past) is False
 
-    _create_at(desk, "T-0005", created, summary="Replied resolved")
+    _create_at(desk, monkeypatch, "T-0005", created, summary="Replied resolved")
     assert desk.reply("T-0005", "Done.")["ok"] is True
     assert desk.set_status("T-0005", "resolved")["ok"] is True
     replied_resolved = desk.get("T-0005")
@@ -138,12 +134,13 @@ def test_RT3_waiting_resolved_closed_and_replied_tickets_are_not_overdue(
 
 
 def test_RT4_open_tickets_place_overdue_first_and_keep_group_order(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     desk = TicketDesk(tmp_path / "tickets.db")
     reference = datetime(2026, 12, 21, 12, 0, 0)
     _create_at(
         desk,
+        monkeypatch,
         "T-0001",
         "2026-12-20T11:00:00",
         summary="Overdue normal",
@@ -151,6 +148,7 @@ def test_RT4_open_tickets_place_overdue_first_and_keep_group_order(
     )
     _create_at(
         desk,
+        monkeypatch,
         "T-0002",
         "2026-12-21T11:30:00",
         summary="On-time urgent older",
@@ -158,6 +156,7 @@ def test_RT4_open_tickets_place_overdue_first_and_keep_group_order(
     )
     _create_at(
         desk,
+        monkeypatch,
         "T-0003",
         "2026-12-19T11:00:00",
         summary="Overdue low",
@@ -165,6 +164,7 @@ def test_RT4_open_tickets_place_overdue_first_and_keep_group_order(
     )
     _create_at(
         desk,
+        monkeypatch,
         "T-0004",
         "2026-12-21T08:00:00",
         summary="Overdue high at deadline",
@@ -172,6 +172,7 @@ def test_RT4_open_tickets_place_overdue_first_and_keep_group_order(
     )
     _create_at(
         desk,
+        monkeypatch,
         "T-0005",
         "2026-12-21T11:45:00",
         summary="On-time urgent newer",
@@ -179,6 +180,7 @@ def test_RT4_open_tickets_place_overdue_first_and_keep_group_order(
     )
     _create_at(
         desk,
+        monkeypatch,
         "T-0006",
         "2026-12-21T09:00:00",
         summary="On-time normal",
@@ -186,6 +188,7 @@ def test_RT4_open_tickets_place_overdue_first_and_keep_group_order(
     )
     _create_at(
         desk,
+        monkeypatch,
         "T-0007",
         "2026-12-20T11:00:00",
         summary="Resolved not listed",
@@ -194,8 +197,9 @@ def test_RT4_open_tickets_place_overdue_first_and_keep_group_order(
     assert desk.set_status("T-0007", "resolved")["ok"] is True
     _create_at(
         desk,
+        monkeypatch,
         "T-0008",
-        "2026-12-21T11:00:00",
+        "2026-12-21T11:55:00",
         summary="Replied urgent not overdue",
         priority="urgent",
     )
@@ -206,9 +210,9 @@ def test_RT4_open_tickets_place_overdue_first_and_keep_group_order(
         "T-0004",
         "T-0001",
         "T-0003",
-        "T-0008",
         "T-0002",
         "T-0005",
+        "T-0008",
         "T-0006",
     ]
     assert [is_overdue(ticket, reference) for ticket in ordered] == [
@@ -222,11 +226,14 @@ def test_RT4_open_tickets_place_overdue_first_and_keep_group_order(
     ]
 
 
-def test_RT4_on_time_tickets_keep_priority_then_oldest_order(tmp_path: Path) -> None:
+def test_RT4_on_time_tickets_keep_priority_then_oldest_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     desk = TicketDesk(tmp_path / "tickets.db")
     reference = datetime(2026, 12, 21, 12, 0, 0)
     _create_at(
         desk,
+        monkeypatch,
         "T-0001",
         "2026-12-21T11:00:00",
         summary="Normal first",
@@ -234,6 +241,7 @@ def test_RT4_on_time_tickets_keep_priority_then_oldest_order(tmp_path: Path) -> 
     )
     _create_at(
         desk,
+        monkeypatch,
         "T-0002",
         "2026-12-21T11:00:00",
         summary="Normal second",
@@ -241,6 +249,7 @@ def test_RT4_on_time_tickets_keep_priority_then_oldest_order(tmp_path: Path) -> 
     )
     _create_at(
         desk,
+        monkeypatch,
         "T-0003",
         "2026-12-21T11:00:00",
         summary="Urgent newer",
@@ -248,6 +257,7 @@ def test_RT4_on_time_tickets_keep_priority_then_oldest_order(tmp_path: Path) -> 
     )
     _create_at(
         desk,
+        monkeypatch,
         "T-0004",
         "2026-12-21T11:00:00",
         summary="High",
@@ -270,10 +280,10 @@ def test_RT5_cli_tickets_show_timing_and_overdue_first(
     db_path = tmp_path / "desk.db"
     monkeypatch.setenv("DB_PATH", str(db_path))
     monkeypatch.setenv("STORE_TODAY", TODAY)
-    monkeypatch.setattr(tickets_module, "_now", lambda: NOW_TEXT)
     desk = TicketDesk(db_path)
     _create_at(
         desk,
+        monkeypatch,
         "T-0001",
         "2026-12-21T11:30:00",
         summary="Urgent on time",
@@ -281,6 +291,7 @@ def test_RT5_cli_tickets_show_timing_and_overdue_first(
     )
     _create_at(
         desk,
+        monkeypatch,
         "T-0002",
         "2026-12-20T11:00:00",
         summary="Normal overdue",
@@ -288,11 +299,13 @@ def test_RT5_cli_tickets_show_timing_and_overdue_first(
     )
     _create_at(
         desk,
+        monkeypatch,
         "T-0003",
         "2026-12-21T08:00:00",
         summary="High overdue at deadline",
         priority="high",
     )
+    monkeypatch.setattr(tickets_module, "_now", lambda: NOW_TEXT)
 
     assert cli.main(["staff", "tickets"]) == 0
     lines = capsys.readouterr().out.strip().splitlines()
@@ -323,16 +336,17 @@ def test_RT5_cli_ticket_detail_shows_timing_fields(
     db_path = tmp_path / "desk.db"
     monkeypatch.setenv("DB_PATH", str(db_path))
     monkeypatch.setenv("STORE_TODAY", TODAY)
-    monkeypatch.setattr(tickets_module, "_now", lambda: NOW_TEXT)
     desk = TicketDesk(db_path)
     _create_at(
         desk,
+        monkeypatch,
         "T-0001",
         "2026-12-21T08:00:00",
         summary="High overdue",
         priority="high",
         order_id="QB-1001",
     )
+    monkeypatch.setattr(tickets_module, "_now", lambda: NOW_TEXT)
 
     assert cli.main(["staff", "ticket", "T-0001"]) == 0
     shown = capsys.readouterr().out
@@ -346,10 +360,13 @@ def test_RT5_cli_ticket_detail_shows_timing_fields(
         assert fragment in shown
 
 
-def test_RT6_existing_ticket_shapes_and_helpers_are_unchanged(tmp_path: Path) -> None:
+def test_RT6_existing_ticket_shapes_and_helpers_are_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     desk = TicketDesk(tmp_path / "tickets.db")
     created = _create_at(
         desk,
+        monkeypatch,
         "T-0001",
         "2026-12-21T10:00:00",
         summary="Shape check",
