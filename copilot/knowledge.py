@@ -4,11 +4,18 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any
 
 from langchain_core.documents import Document
+from langchain_core.embeddings import Embeddings
+from langchain_qdrant import QdrantVectorStore
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from qdrant_client import QdrantClient
+from qdrant_client.models import Distance, VectorParams
 
 DEFAULT_HELP_FOLDER = "data/help"
+DEFAULT_COLLECTION = "quickbasket_help"
+DEFAULT_MIN_SCORE = 0.6
 DEFAULT_MAX_CHARS = 800
 DEFAULT_OVERLAP = 80
 SOURCE_SEPARATOR = " \u203a "
@@ -108,3 +115,77 @@ def split_pages(
                 if clean:
                     chunks.append(Document(page_content=clean, metadata=dict(metadata)))
     return chunks
+
+
+def build_index(
+    client: QdrantClient,
+    embeddings: Embeddings,
+    collection: str = DEFAULT_COLLECTION,
+    folder: str | Path = DEFAULT_HELP_FOLDER,
+) -> dict[str, int]:
+    """Recreate the help collection and store every chunk."""
+    pages = load_help_pages(folder)
+    chunks = split_pages(pages)
+    dim = len(embeddings.embed_query("QuickBasket help center dimension check"))
+    if client.collection_exists(collection):
+        client.delete_collection(collection_name=collection)
+    client.create_collection(
+        collection_name=collection,
+        vectors_config=VectorParams(size=dim, distance=Distance.COSINE),
+    )
+    if chunks:
+        store = QdrantVectorStore(
+            client=client,
+            collection_name=collection,
+            embedding=embeddings,
+        )
+        store.add_documents(chunks)
+    return {"pages": len(pages), "chunks": len(chunks)}
+
+
+class HelpSearch:
+    """Search the indexed help center with a minimum relevance score."""
+
+    def __init__(
+        self,
+        client: QdrantClient,
+        embeddings: Embeddings,
+        collection: str = DEFAULT_COLLECTION,
+        min_score: float = DEFAULT_MIN_SCORE,
+    ) -> None:
+        self.client = client
+        self.embeddings = embeddings
+        self.collection = collection
+        self.min_score = min_score
+
+    def search(self, query: str) -> dict[str, Any]:
+        """Return up to three matching chunks, or a clear failure result."""
+        clean_query = query.strip()
+        if not clean_query:
+            return {"found": False, "results": [], "error": None}
+        try:
+            store = QdrantVectorStore(
+                client=self.client,
+                collection_name=self.collection,
+                embedding=self.embeddings,
+            )
+            matches = store.similarity_search_with_score(clean_query, k=3)
+        except Exception as error:
+            return {
+                "found": False,
+                "results": [],
+                "error": f"Help center is unavailable: {error}",
+            }
+        ranked = sorted(matches, key=lambda match: float(match[1]), reverse=True)[:3]
+        results = [
+            {
+                "text": document.page_content,
+                "source": str(document.metadata.get("source") or ""),
+                "file": str(document.metadata.get("file") or ""),
+                "score": float(score),
+            }
+            for document, score in ranked
+        ]
+        if not results or results[0]["score"] < self.min_score:
+            return {"found": False, "results": [], "error": None}
+        return {"found": True, "results": results, "error": None}
