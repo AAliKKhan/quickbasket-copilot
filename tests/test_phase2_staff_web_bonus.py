@@ -251,7 +251,7 @@ def test_SW6_staff_web_has_customer_ticket_panel_and_safe_actions() -> None:
     script = (ROOT / "frontend" / "staff.js").read_text(encoding="utf-8")
     styles = (ROOT / "frontend" / "styles.css").read_text(encoding="utf-8")
 
-    assert 'id="desk-tickets-list"' in html
+    assert 'id="customer-tickets-list"' in html
     assert "Customer tickets" in html
     for marker in (
         'fetch("/staff/tickets"',
@@ -279,4 +279,4 @@ def test_SW6_staff_web_has_customer_ticket_panel_and_safe_actions() -> None:
         "new Function",
     ):
         assert forbidden not in script, forbidden
-    assert ".ticket-work-fields" in styles
+    assert ".ticket-work-card" in styles

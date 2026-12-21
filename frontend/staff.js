@@ -12,8 +12,20 @@
     ["errors", "Errors"],
   ];
 
+  const TICKET_STATUS_LABELS = {
+    open: "Open",
+    in_progress: "In progress",
+    waiting_on_customer: "Waiting on customer",
+    resolved: "Resolved",
+    closed: "Closed",
+  };
+
   const state = {
     pendingByThread: new Map(),
+    deskTickets: [],
+    deskBusyTickets: new Set(),
+    replyDrafts: new Map(),
+    rejectDrafts: new Map(),
     tickets: [],
     refunds: [],
     summary: null,
@@ -28,6 +40,7 @@
     staffUser: document.getElementById("staff-user"),
     logoutButton: document.getElementById("logout-button"),
     refreshStaff: document.getElementById("refresh-staff"),
+    deskTicketsList: document.getElementById("customer-tickets-list"),
     pendingRefunds: document.getElementById("pending-refunds"),
     ticketsList: document.getElementById("tickets-list"),
     refundsList: document.getElementById("refunds-list"),
@@ -246,6 +259,250 @@
     }
   }
 
+  function ticketStatusLabel(status) {
+    return TICKET_STATUS_LABELS[status] || String(status || "-");
+  }
+
+  function ticketRequiredText(value) {
+    if (value === undefined || value === null || value === "") {
+      return "-";
+    }
+    return String(value);
+  }
+
+  function buildDeskTicketCard(ticket) {
+    const data = ticket && typeof ticket === "object" ? ticket : {};
+    const ticketId = String(data.ticket_id || "");
+    const busy = state.deskBusyTickets.has(ticketId);
+    const card = make("article", "card ticket-work-card");
+    card.append(make("h3", "card-title", ticketId || "Ticket"));
+    card.append(make("p", "card-text", data.summary || "(No summary)"));
+    card.append(
+      make(
+        "p",
+        "card-meta",
+        "Priority: " +
+          ticketRequiredText(data.priority) +
+          " | Status: " +
+          ticketStatusLabel(data.status) +
+          " | Category: " +
+          ticketRequiredText(data.category)
+      )
+    );
+
+    const details = make("dl", "detail-list");
+    appendDetail(details, "Customer", ticketRequiredText(data.customer_id));
+    appendDetail(details, "Order", ticketRequiredText(data.order_id));
+    if (data.chat_summary) {
+      appendDetail(details, "Chat summary", data.chat_summary);
+    }
+    if (data.staff_reply) {
+      appendDetail(details, "Staff reply", data.staff_reply);
+    }
+    if (data.internal_note) {
+      appendDetail(details, "Internal note", data.internal_note);
+    }
+    appendDetail(
+      details,
+      "Reply target",
+      typeof data.reply_target_hours === "number"
+        ? data.reply_target_hours + "h"
+        : "-"
+    );
+    appendDetail(details, "Reply due", ticketRequiredText(data.reply_due_at));
+    appendDetail(details, "Overdue", data.overdue === true ? "Yes" : "No");
+    if (data.sku !== undefined && data.sku !== null) {
+      appendDetail(details, "SKU", ticketRequiredText(data.sku));
+      appendDetail(details, "Refund amount", ticketRequiredText(data.amount));
+      appendDetail(
+        details,
+        "Refund reason",
+        ticketRequiredText(data.refund_reason)
+      );
+    }
+    card.append(details);
+
+    const replyId = "ticket-reply-" + ticketId;
+    const replyLabel = make("label", "reason-field", "Reply to customer");
+    replyLabel.htmlFor = replyId;
+    const replyInput = make("textarea", "reason-input");
+    replyInput.id = replyId;
+    replyInput.rows = 3;
+    replyInput.placeholder = "Write a reply to the customer";
+    const replyDraft = state.replyDrafts.get(ticketId);
+    replyInput.value = replyDraft !== undefined ? replyDraft : "";
+    replyInput.addEventListener("input", function () {
+      state.replyDrafts.set(ticketId, replyInput.value);
+    });
+    replyLabel.append(replyInput);
+    card.append(replyLabel);
+
+    const replyActions = make("div", "card-actions");
+    const replyButton = make("button", "button button-primary", "Send reply");
+    replyButton.type = "button";
+    replyButton.disabled = busy;
+    replyButton.addEventListener("click", function () {
+      void replyToTicket(ticketId, replyInput.value);
+    });
+    replyActions.append(replyButton);
+    card.append(replyActions);
+
+    if (
+      data.reason === "refund_review" &&
+      data.sku !== undefined &&
+      data.sku !== null
+    ) {
+      const rejectId = "ticket-reject-reason-" + ticketId;
+      const rejectLabel = make(
+        "label",
+        "reason-field",
+        "Reason for rejecting refund"
+      );
+      rejectLabel.htmlFor = rejectId;
+      const rejectInput = make("input", "reason-input");
+      rejectInput.type = "text";
+      rejectInput.id = rejectId;
+      rejectInput.maxLength = 500;
+      rejectInput.placeholder = "Reason if rejecting the refund";
+      const rejectDraft = state.rejectDrafts.get(ticketId);
+      rejectInput.value = rejectDraft !== undefined ? rejectDraft : "";
+      rejectInput.addEventListener("input", function () {
+        state.rejectDrafts.set(ticketId, rejectInput.value);
+      });
+      rejectLabel.append(rejectInput);
+      card.append(rejectLabel);
+
+      const refundActions = make("div", "card-actions");
+      const approveButton = make(
+        "button",
+        "button button-approve",
+        "Approve refund"
+      );
+      approveButton.type = "button";
+      approveButton.disabled = busy;
+      approveButton.addEventListener("click", function () {
+        void decideTicketRefund(ticketId, "approve", "");
+      });
+      const rejectButton = make(
+        "button",
+        "button button-reject",
+        "Reject refund"
+      );
+      rejectButton.type = "button";
+      rejectButton.disabled = busy;
+      rejectButton.addEventListener("click", function () {
+        void decideTicketRefund(ticketId, "reject", rejectInput.value);
+      });
+      refundActions.append(approveButton, rejectButton);
+      card.append(refundActions);
+    }
+    return card;
+  }
+
+  function renderDeskTickets() {
+    if (!els.deskTicketsList) {
+      return;
+    }
+    els.deskTicketsList.replaceChildren();
+    if (state.deskTickets.length === 0) {
+      els.deskTicketsList.append(
+        make("p", "empty-state", "No customer tickets yet.")
+      );
+      return;
+    }
+    state.deskTickets.forEach(function (ticket) {
+      els.deskTicketsList.append(buildDeskTicketCard(ticket));
+    });
+  }
+
+  async function replyToTicket(ticketId, text) {
+    if (state.redirecting || state.deskBusyTickets.has(ticketId)) {
+      return;
+    }
+    const reply = typeof text === "string" ? text.trim() : "";
+    if (!reply) {
+      setStaffStatus("Enter a reply before sending.", true);
+      return;
+    }
+    state.deskBusyTickets.add(ticketId);
+    renderDeskTickets();
+    setStaffStatus("Sending reply...", false);
+    let saved = false;
+    try {
+      const response = await fetch("/staff/tickets/" + encodeURIComponent(ticketId) + "/reply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: reply }),
+      });
+      await readJson(response);
+      state.replyDrafts.delete(ticketId);
+      saved = true;
+      setStaffStatus("Reply sent for " + ticketId + ".", false);
+    } catch (error) {
+      if (!state.redirecting) {
+        setStaffStatus("Reply failed: " + error.message, true);
+      }
+    } finally {
+      state.deskBusyTickets.delete(ticketId);
+      renderDeskTickets();
+      if (saved && !state.redirecting) {
+        await refreshStaff();
+      }
+    }
+  }
+
+  async function decideTicketRefund(ticketId, decision, reason) {
+    if (state.redirecting || state.deskBusyTickets.has(ticketId)) {
+      return;
+    }
+    const rejecting = decision === "reject";
+    const rejectionReason = typeof reason === "string" ? reason.trim() : "";
+    if (rejecting && !rejectionReason) {
+      setStaffStatus("Enter a reason before rejecting the refund.", true);
+      return;
+    }
+    state.deskBusyTickets.add(ticketId);
+    renderDeskTickets();
+    setStaffStatus(
+      rejecting ? "Rejecting refund..." : "Approving refund...",
+      false
+    );
+    let saved = false;
+    try {
+      let response;
+      if (rejecting) {
+        response = await fetch("/staff/tickets/" + encodeURIComponent(ticketId) + "/reject", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason: rejectionReason }),
+        });
+      } else {
+        response = await fetch("/staff/tickets/" + encodeURIComponent(ticketId) + "/approve", {
+          method: "POST",
+        });
+      }
+      await readJson(response);
+      if (rejecting) {
+        state.rejectDrafts.delete(ticketId);
+      }
+      saved = true;
+      setStaffStatus(
+        rejecting ? "Refund rejected." : "Refund approved.",
+        false
+      );
+    } catch (error) {
+      if (!state.redirecting) {
+        setStaffStatus("Refund decision failed: " + error.message, true);
+      }
+    } finally {
+      state.deskBusyTickets.delete(ticketId);
+      renderDeskTickets();
+      if (saved && !state.redirecting) {
+        await refreshStaff();
+      }
+    }
+  }
+
   function renderTickets() {
     els.ticketsList.replaceChildren();
     if (state.tickets.length === 0) {
@@ -333,11 +590,14 @@
         fetch("/refunds"),
         fetch("/logs/summary"),
         fetch("/pending-refunds"),
+        fetch("/staff/tickets"),
       ]);
       const tickets = await readJson(responses[0]);
       const refunds = await readJson(responses[1]);
       const summary = await readJson(responses[2]);
       const pending = await readJson(responses[3]);
+      const deskTickets = await readJson(responses[4]);
+      state.deskTickets = Array.isArray(deskTickets) ? deskTickets : [];
       state.tickets = Array.isArray(tickets) ? tickets : [];
       state.refunds = Array.isArray(refunds) ? refunds : [];
       state.summary = summary && typeof summary === "object" ? summary : null;
@@ -353,6 +613,7 @@
         });
       }
       setStaffStatus("", false);
+      renderDeskTickets();
       renderPendingRefunds();
       renderTickets();
       renderRefunds();
@@ -386,6 +647,7 @@
   }
 
   function init() {
+    renderDeskTickets();
     renderPendingRefunds();
     renderTickets();
     renderRefunds();

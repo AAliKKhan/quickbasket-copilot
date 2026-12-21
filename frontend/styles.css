@@ -641,6 +641,15 @@ input:focus-visible {
   gap: 0.5rem;
 }
 
+.ticket-work-card .detail-list {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.ticket-work-card .reason-input {
+  min-height: 4rem;
+  resize: vertical;
+}
+
 .empty-state {
   margin: 0;
   padding: 0.75rem;
