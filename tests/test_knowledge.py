@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from langchain_core.documents import Document
+from qdrant_client import QdrantClient
 
 from copilot import cli
 from copilot.knowledge import HelpSearch, build_index, load_help_pages, split_pages
@@ -125,6 +126,22 @@ def test_K5_rebuild_twice_has_same_counts_and_no_duplicates() -> None:
     )
     assert first == second
     assert client.count("test_help").count == second["chunks"]
+
+
+def test_K5_rebuild_local_qdrant_has_no_duplicates(tmp_path: Path) -> None:
+    client = QdrantClient(path=str(tmp_path / "qdrant"))
+    try:
+        embeddings = fake_embeddings()
+        first = build_index(
+            client, embeddings, collection="local_help", folder=HELP_DIR
+        )
+        second = build_index(
+            client, embeddings, collection="local_help", folder=HELP_DIR
+        )
+        assert first == second
+        assert client.count("local_help").count == second["chunks"]
+    finally:
+        client.close()
 
 
 def _search_target() -> Document:
