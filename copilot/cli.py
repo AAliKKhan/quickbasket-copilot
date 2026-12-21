@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Callable
@@ -13,7 +14,8 @@ from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 
 from copilot.agent import build_agent
-from copilot.config import get_model
+from copilot.config import get_embeddings, get_model, get_vector_client
+from copilot.knowledge import build_index
 from copilot.logs import log_event, read_events, summarize_logs
 from copilot.service import APOLOGY, collect_stream
 from copilot.store import Store
@@ -220,6 +222,33 @@ def _triage_command(message: str) -> int:
     return 0
 
 
+def _rebuild_index_command() -> int:
+    client: Any = None
+    try:
+        embeddings = get_embeddings()
+        client = get_vector_client()
+        collection = (
+            os.getenv("QDRANT_COLLECTION", "quickbasket_help").strip()
+            or "quickbasket_help"
+        )
+        result = build_index(client, embeddings, collection=collection)
+    except Exception as error:
+        print(f"Error: {error}")
+        return 1
+    finally:
+        close = getattr(client, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                pass
+    _say(
+        f"Help center index rebuilt: {result['pages']} pages, "
+        f"{result['chunks']} chunks."
+    )
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m copilot.cli",
@@ -248,6 +277,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "triage", help="Triage one customer message (category, priority, language)."
     )
     triage_parser.add_argument("message", help="The customer message to triage.")
+
+    commands.add_parser(
+        "rebuild-index",
+        help="Rebuild the help center search index from data/help.",
+    )
     return parser
 
 
@@ -264,6 +298,8 @@ def main(argv: list[str] | None = None) -> int:
         return _chat_command(Path(args.log))
     if args.command == "triage":
         return _triage_command(args.message)
+    if args.command == "rebuild-index":
+        return _rebuild_index_command()
     return 2
 
 
