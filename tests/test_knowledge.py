@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
+import pytest
 from langchain_core.documents import Document
 
+from copilot import cli
 from copilot.knowledge import HelpSearch, build_index, load_help_pages, split_pages
 from tests.fakes import fake_embeddings, memory_qdrant
 
@@ -214,3 +217,46 @@ def test_K8_search_failure_returns_clear_error_without_crash() -> None:
     assert answer["results"] == []
     assert "Help center" in answer["error"]
     assert "qdrant is down" in answer["error"]
+
+
+class _CliFakeClient:
+    def __init__(self) -> None:
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_cli_rebuild_index_prints_pages_and_chunks(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    client = _CliFakeClient()
+    calls: list[tuple[Any, Any, str]] = []
+
+    def fake_build(
+        client_arg: Any, embeddings_arg: Any, collection: str = "quickbasket_help"
+    ) -> dict[str, int]:
+        calls.append((client_arg, embeddings_arg, collection))
+        return {"pages": 20, "chunks": 57}
+
+    monkeypatch.setenv("QDRANT_COLLECTION", "custom_help")
+    monkeypatch.setattr(cli, "get_embeddings", lambda: "fake-embeddings")
+    monkeypatch.setattr(cli, "get_vector_client", lambda: client)
+    monkeypatch.setattr(cli, "build_index", fake_build)
+    assert cli.main(["rebuild-index"]) == 0
+    assert calls == [(client, "fake-embeddings", "custom_help")]
+    output = capsys.readouterr().out
+    assert "20 pages" in output
+    assert "57 chunks" in output
+    assert client.closed is True
+
+
+def test_cli_rebuild_index_reports_setup_error(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fail() -> Any:
+        raise RuntimeError("GOOGLE_API_KEY is missing.")
+
+    monkeypatch.setattr(cli, "get_embeddings", fail)
+    assert cli.main(["rebuild-index"]) == 1
+    assert "GOOGLE_API_KEY is missing." in capsys.readouterr().out
