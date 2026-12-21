@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import secrets
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import (
+    FileResponse,
+    RedirectResponse,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from langchain_core.language_models import BaseChatModel
 from pydantic import BaseModel
@@ -48,6 +55,8 @@ DEFAULT_LOG_PATH = os.environ.get(
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 STAFF_SESSION_COOKIE = "staff_session"
+STREAM_CHUNK_CHARS = 32
+STREAM_CHUNK_DELAY_SECONDS = 0.012
 INVALID_LOGIN_DETAIL = "Invalid username or password."
 UNCONFIGURED_LOGIN_DETAIL = "Staff login is not configured."
 
@@ -226,6 +235,30 @@ def _append_ticket_footer(reply: str, ticket: dict[str, str]) -> str:
     return f"{stripped}\n\n{sentence}"
 
 
+def _reply_chunks(text: str, target_chars: int = STREAM_CHUNK_CHARS) -> list[str]:
+    if not text:
+        return []
+    tokens = re.findall(r"\S+\s*|\s+", text)
+    chunks: list[str] = []
+    current = ""
+    for token in tokens:
+        if current and len(current) + len(token) > target_chars:
+            chunks.append(current)
+            current = ""
+        current += token
+        if len(current) >= target_chars:
+            chunks.append(current)
+            current = ""
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _sse_event(event: str, payload: dict[str, Any]) -> str:
+    data = json.dumps(payload, ensure_ascii=False)
+    return f"event: {event}\ndata: {data}\n\n"
+
+
 class _Backend:
     def __init__(
         self,
@@ -326,6 +359,110 @@ class _Backend:
                 "There is no refund waiting for staff approval in this chat."
             )
         return service.approve(thread_id, decision, reason)
+
+
+def _execute_customer_chat(
+    backend: _Backend, customer_id: str, chat_id: str, message: str
+) -> dict[str, Any]:
+    thread_id = f"{customer_id}:{chat_id}"
+    handover_ticket: dict[str, str] | None = None
+    reason = detect_handover(message)
+    if reason:
+        try:
+            created = create_customer_ticket(
+                backend.desk(),
+                backend.model(),
+                backend.customers(),
+                customer_id,
+                reason,
+                _handover_summary(message, reason),
+                chat_summary=message,
+                log_path=backend.log_path,
+                thread_id=thread_id,
+                escalated=True,
+                triage_text=message,
+            )
+        except Exception as error:
+            log_event(
+                backend.log_path,
+                "error",
+                level="ERROR",
+                where="ticket",
+                error=f"{type(error).__name__}: {error}",
+                customer_id=customer_id,
+                thread_id=thread_id,
+            )
+            created = None
+        if isinstance(created, dict) and created.get("ok"):
+            handover_ticket = {
+                "ticket_id": str(created.get("ticket_id", "")),
+                "status": str(created.get("status", "open")),
+            }
+    try:
+        result = chat_once(
+            backend.customer_agent(),
+            customer_id,
+            chat_id,
+            message,
+            ticket=handover_ticket,
+        )
+    except Exception as error:
+        log_event(
+            backend.log_path,
+            "error",
+            level="ERROR",
+            where="model",
+            error=f"{type(error).__name__}: {error}",
+            customer_id=customer_id,
+            thread_id=thread_id,
+        )
+        log_event(
+            backend.log_path,
+            "message_out",
+            customer_id=customer_id,
+            thread_id=thread_id,
+            text=APOLOGY,
+        )
+        result = {"reply": APOLOGY, "sources": [], "ticket": None}
+    reply = result.get("reply")
+    if not isinstance(reply, str) or not reply.strip():
+        reply = EMPTY_REPLY
+    ticket = _merge_ticket(backend.desk(), result.get("ticket"), handover_ticket)
+    if ticket is not None:
+        reply = _append_ticket_footer(reply, ticket)
+    return {
+        "chat_id": chat_id,
+        "reply": reply,
+        "sources": list(result.get("sources") or []),
+        "ticket": ticket,
+    }
+
+
+def _stream_customer_chat(
+    backend: _Backend, customer_id: str, chat_id: str, message: str
+) -> Iterator[str]:
+    try:
+        result = _execute_customer_chat(backend, customer_id, chat_id, message)
+    except Exception as error:
+        log_event(
+            backend.log_path,
+            "error",
+            level="ERROR",
+            where="stream",
+            error=f"{type(error).__name__}: {error}",
+            customer_id=customer_id,
+            thread_id=f"{customer_id}:{chat_id}",
+        )
+        yield _sse_event(
+            "error", {"detail": "Could not stream the reply. Please try again."}
+        )
+        return
+    chunks = _reply_chunks(str(result["reply"]))
+    for index, chunk in enumerate(chunks):
+        yield _sse_event("delta", {"text": chunk})
+        if index < len(chunks) - 1:
+            time.sleep(STREAM_CHUNK_DELAY_SECONDS)
+    yield _sse_event("done", result)
 
 
 def create_app(
@@ -559,79 +696,37 @@ def create_app(
                 thread_id=thread_id,
             )
             raise HTTPException(status_code=429, detail=CHAT_LIMITED_DETAIL)
-        handover_ticket: dict[str, str] | None = None
-        reason = detect_handover(payload.message)
-        if reason:
-            try:
-                created = create_customer_ticket(
-                    backend.desk(),
-                    backend.model(),
-                    backend.customers(),
-                    customer_id,
-                    reason,
-                    _handover_summary(payload.message, reason),
-                    chat_summary=payload.message,
-                    log_path=backend.log_path,
-                    thread_id=thread_id,
-                    escalated=True,
-                    triage_text=payload.message,
-                )
-            except Exception as error:
-                log_event(
-                    backend.log_path,
-                    "error",
-                    level="ERROR",
-                    where="ticket",
-                    error=f"{type(error).__name__}: {error}",
-                    customer_id=customer_id,
-                    thread_id=thread_id,
-                )
-                created = None
-            if isinstance(created, dict) and created.get("ok"):
-                handover_ticket = {
-                    "ticket_id": str(created.get("ticket_id", "")),
-                    "status": str(created.get("status", "open")),
-                }
-        try:
-            result = chat_once(
-                backend.customer_agent(),
-                customer_id,
-                chat_id,
-                payload.message,
-                ticket=handover_ticket,
-            )
-        except Exception as error:
-            log_event(
-                backend.log_path,
-                "error",
-                level="ERROR",
-                where="model",
-                error=f"{type(error).__name__}: {error}",
-                customer_id=customer_id,
-                thread_id=thread_id,
-            )
-            log_event(
-                backend.log_path,
-                "message_out",
-                customer_id=customer_id,
-                thread_id=thread_id,
-                text=APOLOGY,
-            )
-            result = {"reply": APOLOGY, "sources": [], "ticket": None}
-        reply = result.get("reply")
-        if not isinstance(reply, str) or not reply.strip():
-            reply = EMPTY_REPLY
-        ticket = _merge_ticket(
-            backend.desk(), result.get("ticket"), handover_ticket
+        return _execute_customer_chat(
+            backend, customer_id, chat_id, payload.message
         )
-        if ticket is not None:
-            reply = _append_ticket_footer(reply, ticket)
-        return {
-            "chat_id": chat_id,
-            "reply": reply,
-            "sources": list(result.get("sources") or []),
-            "ticket": ticket,
-        }
+
+    @app.post("/api/chat/stream")
+    def customer_chat_stream(
+        payload: CustomerChatRequest, customer_id: str = Depends(require_customer)
+    ) -> StreamingResponse:
+        chat_id = payload.chat_id.strip()
+        if not chat_id:
+            raise HTTPException(status_code=400, detail="chat_id is required.")
+        thread_id = f"{customer_id}:{chat_id}"
+        if not sessions.allow_message(customer_id):
+            log_event(
+                backend.log_path,
+                "rate_limited",
+                level="WARNING",
+                customer_id=customer_id,
+                thread_id=thread_id,
+            )
+            raise HTTPException(status_code=429, detail=CHAT_LIMITED_DETAIL)
+        return StreamingResponse(
+            _stream_customer_chat(
+                backend, customer_id, chat_id, payload.message
+            ),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     @app.get("/api/tickets")
     def customer_tickets(
