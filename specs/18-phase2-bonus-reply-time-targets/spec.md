@@ -1,7 +1,7 @@
 # Spec: Reply-time targets bonus (Phase 2)
 
 - Feature: 18 Phase 2 bonus: Reply-time targets
-- Status: Draft
+- Status: Done
 
 > A spec says WHAT and WHY. Do not write code, file names or libraries here.
 
