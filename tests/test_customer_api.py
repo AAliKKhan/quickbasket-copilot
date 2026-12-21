@@ -496,3 +496,48 @@ def test_phase1_staff_api_still_works(tmp_path: Path) -> None:
         assert chat.json()["status"] == "reply"
         assert client.get("/tickets").status_code == 200
         assert client.get("/logs/summary").status_code == 200
+
+
+def test_A8_api_uses_configured_sqlite_path_for_default_desk_and_store(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    db_path = tmp_path / "db" / "quickbasket.db"
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    monkeypatch.setenv("STORE_TODAY", TODAY)
+    desk = TicketDesk(db_path)
+    desk.create("C-101", "not_found", "Saved customer ticket")
+    store = Store(today=TODAY, db_path=db_path)
+    store.create_ticket("Saved store ticket", "other", "normal")
+    store.issue_refund("QB-1001", "F-102", "damaged")
+    assert db_path.exists()
+
+    app = api_module.create_app(
+        model=ScriptedChatModel(),
+        store=None,
+        desk=None,
+        search=FakeSearch(),
+        customers=load_customers(),
+        log_path=tmp_path / "logs" / "copilot.jsonl",
+        staff_auth=_staff_auth(),
+    )
+    with TestClient(app) as client:
+        login = login_customer(client)
+        assert login.status_code == 200
+        headers = auth_header(login.json()["token"])
+        listed = client.get("/api/tickets", headers=headers)
+        assert listed.status_code == 200
+        assert listed.json()["tickets"] == [
+            {
+                "ticket_id": "T-0001",
+                "status": "open",
+                "summary": "Saved customer ticket",
+                "order_id": None,
+                "staff_reply": None,
+            }
+        ]
+        backend_store = app.state.backend.store()
+        assert len(backend_store.list_tickets()) == 1
+        assert len(backend_store.list_refunds()) == 1
+        appended = desk.create("C-102", "not_found", "Restarted desk ticket")
+        assert appended["ok"] is True
+        assert len(TicketDesk(db_path).open_tickets()) == 2
