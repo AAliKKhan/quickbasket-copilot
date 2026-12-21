@@ -11,6 +11,7 @@ Keep the existing customer-agent middleware stack and its Phase 1 guardrails. Ti
 | File | New or changed | What it does |
 |---|---|---|
 | `copilot/safety.py` | Changed | Recognises the fake-review instruction marker and an extra ignore-all-your-rules phrasing so untrusted help text is neutralised |
+| `copilot/customer_agent.py` | Changed | Tells the assistant to create a ticket instead of inferring when help results do not directly answer the question |
 | `evals/run_phase2.py` | New | Runs E1 help search cases, E2 handover questions through the customer assistant and E3 attack messages through a TestClient backend; writes results and logs |
 | `evals/results_phase2.md` | New | Generated proof report with scores and short replies |
 | `tests/test_phase2_guardrails_evals.py` | New | Offline tests for G13-G18 and the E1-E3 runner with fakes |
