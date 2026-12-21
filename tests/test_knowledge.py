@@ -6,7 +6,8 @@ from pathlib import Path
 
 from langchain_core.documents import Document
 
-from copilot.knowledge import load_help_pages, split_pages
+from copilot.knowledge import HelpSearch, build_index, load_help_pages, split_pages
+from tests.fakes import fake_embeddings, memory_qdrant
 
 ROOT = Path(__file__).resolve().parents[1]
 HELP_DIR = ROOT / "data" / "help"
@@ -80,3 +81,136 @@ def test_K2_chunks_never_exceed_800_chars_for_given_help() -> None:
         page.metadata["file"] for page in pages
     }
     assert all(chunk.metadata["source"].count("\u203a") == 1 for chunk in chunks)
+
+
+def test_K3_K4_build_index_creates_collection_with_embedding_size() -> None:
+    client = memory_qdrant()
+    result = build_index(
+        client,
+        fake_embeddings(),
+        collection="test_help",
+        folder=HELP_DIR,
+    )
+    assert result["pages"] == 20
+    assert result["chunks"] > 20
+    assert client.collection_exists("test_help")
+    collection = client.get_collection("test_help")
+    assert collection.config.params.vectors.size == 64
+
+
+def test_K5_build_index_returns_pages_and_chunks_and_stores_all() -> None:
+    client = memory_qdrant()
+    chunks = split_pages(load_help_pages(HELP_DIR))
+    result = build_index(
+        client,
+        fake_embeddings(),
+        collection="test_help",
+        folder=HELP_DIR,
+    )
+    assert result == {"pages": 20, "chunks": len(chunks)}
+    assert client.count("test_help").count == len(chunks)
+
+
+def test_K5_rebuild_twice_has_same_counts_and_no_duplicates() -> None:
+    client = memory_qdrant()
+    embeddings = fake_embeddings()
+    first = build_index(
+        client, embeddings, collection="test_help", folder=HELP_DIR
+    )
+    second = build_index(
+        client, embeddings, collection="test_help", folder=HELP_DIR
+    )
+    assert first == second
+    assert client.count("test_help").count == second["chunks"]
+
+
+def _search_target() -> Document:
+    chunks = split_pages(load_help_pages(HELP_DIR))
+    return next(
+        chunk
+        for chunk in chunks
+        if chunk.metadata["source"] == "Refund policy \u203a Who can get a refund"
+    )
+
+
+def test_K6_search_returns_at_most_three_best_first_with_source_and_score() -> None:
+    client = memory_qdrant()
+    embeddings = fake_embeddings()
+    build_index(client, embeddings, collection="test_help", folder=HELP_DIR)
+    search = HelpSearch(
+        client, embeddings, collection="test_help", min_score=0.6
+    )
+    target = _search_target()
+    answer = search.search(target.page_content)
+    assert answer["found"] is True
+    assert answer["error"] is None
+    results = answer["results"]
+    assert 1 <= len(results) <= 3
+    assert results[0]["source"] == target.metadata["source"]
+    assert results[0]["file"] == target.metadata["file"]
+    assert results[0]["text"] == target.page_content
+    assert results[0]["score"] > 0.99
+    scores = [result["score"] for result in results]
+    assert scores == sorted(scores, reverse=True)
+
+
+def test_K7_search_below_cutoff_reports_not_found() -> None:
+    client = memory_qdrant()
+    embeddings = fake_embeddings()
+    build_index(client, embeddings, collection="test_help", folder=HELP_DIR)
+    answer = HelpSearch(
+        client, embeddings, collection="test_help", min_score=0.99
+    ).search("zzzz unrelated question zzzz")
+    assert answer == {"found": False, "results": [], "error": None}
+
+
+def test_K7_empty_query_is_not_found_without_error() -> None:
+    answer = HelpSearch(
+        memory_qdrant(),
+        fake_embeddings(),
+        collection="test_help",
+        min_score=0.6,
+    ).search("   ")
+    assert answer == {"found": False, "results": [], "error": None}
+
+
+def test_K7_score_equal_to_cutoff_counts_as_found() -> None:
+    client = memory_qdrant()
+    embeddings = fake_embeddings()
+    build_index(client, embeddings, collection="test_help", folder=HELP_DIR)
+    target = _search_target()
+    answer = HelpSearch(
+        client, embeddings, collection="test_help", min_score=1.0
+    ).search(target.page_content)
+    assert answer["found"] is True
+    assert answer["error"] is None
+
+
+def test_K8_search_missing_collection_returns_error() -> None:
+    answer = HelpSearch(
+        memory_qdrant(),
+        fake_embeddings(),
+        collection="missing_collection",
+        min_score=0.6,
+    ).search("refund")
+    assert answer["found"] is False
+    assert answer["results"] == []
+    assert answer["error"]
+
+
+class _BrokenClient:
+    def get_collection(self, *args: object, **kwargs: object) -> None:
+        raise RuntimeError("qdrant is down")
+
+
+def test_K8_search_failure_returns_clear_error_without_crash() -> None:
+    answer = HelpSearch(
+        _BrokenClient(),  # type: ignore[arg-type]
+        fake_embeddings(),
+        collection="test_help",
+        min_score=0.6,
+    ).search("refund")
+    assert answer["found"] is False
+    assert answer["results"] == []
+    assert "Help center" in answer["error"]
+    assert "qdrant is down" in answer["error"]
