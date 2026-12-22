@@ -157,9 +157,15 @@
     return body;
   }
 
+  function isSignedIn() {
+    return Boolean(state.token || state.customerId);
+  }
+
   function authHeaders(extra) {
     const headers = Object.assign({}, extra || {});
-    headers["Author" + "ization"] = "Bea" + "rer " + state.token;
+    if (state.token) {
+      headers["Author" + "ization"] = "Bea" + "rer " + state.token;
+    }
     return headers;
   }
 
@@ -255,7 +261,7 @@
       }),
     });
     const data = await readJson(response);
-    if (threadId === state.threadId && state.token) {
+    if (threadId === state.threadId && isSignedIn()) {
       handleChatResponse(threadId, data);
     }
   }
@@ -413,7 +419,7 @@
   }
 
   async function restoreLatestConversation() {
-    if (!state.token) {
+    if (!isSignedIn()) {
       return false;
     }
     const token = state.token;
@@ -422,7 +428,7 @@
         headers: authHeaders(),
       });
       const data = await readJson(response);
-      if (token !== state.token) {
+      if (token !== state.token || !isSignedIn()) {
         return false;
       }
       const chatId = data && typeof data.chat_id === "string" ? data.chat_id : "";
@@ -458,7 +464,7 @@
       });
       return true;
     } catch (error) {
-      if (token === state.token) {
+      if (token === state.token && isSignedIn()) {
         appendMessage(
           "error",
           "Could not load your previous conversation. You can keep chatting here."
@@ -466,6 +472,42 @@
       }
       return false;
     }
+  }
+
+  async function restoreSession() {
+    if (isSignedIn()) {
+      return true;
+    }
+    try {
+      const response = await fetch("/api/session");
+      if (response.status === 401) {
+        return false;
+      }
+      const data = await readJson(response);
+      const customerId =
+        data && typeof data.customer_id === "string" ? data.customer_id : "";
+      const customerName = data && typeof data.name === "string" ? data.name : "";
+      if (!customerId) {
+        return false;
+      }
+      state.customerId = customerId;
+      state.customerName = customerName;
+      els.customerName.textContent = customerName + " (" + customerId + ")";
+      newThread();
+      await restoreLatestConversation();
+      showChat();
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function fillPrompt(text) {
+    if (!text) {
+      return;
+    }
+    els.messageInput.value = String(text);
+    els.messageInput.focus();
   }
 
   function handleChatResponse(threadId, data) {
@@ -482,7 +524,7 @@
       appendMessage("pending", notice);
       return;
     }
-    if (threadId !== state.threadId || !state.token) {
+    if (threadId !== state.threadId || !isSignedIn()) {
       return;
     }
     const reply =
@@ -553,7 +595,7 @@
   }
 
   async function sendMessage(message) {
-    if (state.sending || !state.token) {
+    if (state.sending || !isSignedIn()) {
       return;
     }
     const threadId = state.threadId;
@@ -579,7 +621,7 @@
       if (threadId !== state.threadId) {
         return false;
       }
-      return Boolean(state.token);
+      return isSignedIn();
     }
 
     function handleStreamEvent(eventName, data) {
@@ -682,7 +724,7 @@
         state.streamController = null;
         state.streamThreadId = "";
       }
-      if (threadId === state.threadId && state.token) {
+      if (threadId === state.threadId && isSignedIn()) {
         setSending(false);
         els.messageInput.focus();
       }
@@ -703,7 +745,7 @@
   }
 
   async function talkToPerson() {
-    if (state.sending || !state.token) {
+    if (state.sending || !isSignedIn()) {
       return;
     }
     if (els.talkToPerson.dataset.reason !== HANDOVER_REASON) {
@@ -741,7 +783,7 @@
   }
 
   async function loadTickets() {
-    if (!state.token || state.ticketsLoading) {
+    if (!isSignedIn() || state.ticketsLoading) {
       return;
     }
     state.ticketsLoading = true;
@@ -751,13 +793,13 @@
         headers: authHeaders(),
       });
       const data = await readJson(response);
-      if (!state.token) {
+      if (!isSignedIn()) {
         return;
       }
       renderTickets(data && Array.isArray(data.tickets) ? data.tickets : []);
       setTicketsStatus("", false);
     } catch (error) {
-      if (state.token) {
+      if (isSignedIn()) {
         els.myTicketsList.replaceChildren(
           make("p", "empty-state", "Could not load tickets: " + error.message)
         );
@@ -769,7 +811,7 @@
   }
 
   async function openTickets() {
-    if (!state.token) {
+    if (!isSignedIn()) {
       return;
     }
     els.ticketsPanel.hidden = false;
@@ -812,7 +854,7 @@
     state.loggingOut = true;
     els.customerLogout.disabled = true;
     try {
-      if (state.token) {
+      if (isSignedIn()) {
         const response = await fetch("/api/logout", {
           method: "POST",
           headers: authHeaders(),
@@ -838,7 +880,7 @@
     setLoginBusy(false);
 
     els.customerEntry.addEventListener("click", function () {
-      if (state.token) {
+      if (isSignedIn()) {
         showChat();
       } else {
         showLogin();
@@ -865,6 +907,15 @@
         els.chatForm.requestSubmit();
       }
     });
+    document.querySelectorAll("[data-prompt]").forEach(function (button) {
+      if (button.id === "talk-to-person") {
+        return;
+      }
+      button.addEventListener("click", function () {
+        fillPrompt(button.dataset.prompt || "");
+      });
+    });
+    void restoreSession();
   }
 
   if (document.readyState === "loading") {

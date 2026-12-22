@@ -61,11 +61,15 @@
       </form>
     </section>
 
-    <section id="chat-panel" class="panel" aria-label="Customer support chat" hidden>
-      <div class="thread-bar">
-        <div class="thread-info">
-          <span class="thread-label">Signed in as <strong id="customer-name"></strong></span>
-          <code id="thread-id" class="thread-value"></code>
+    <section id="chat-panel" class="panel chat-panel" aria-label="Customer support chat" hidden>
+      <div class="thread-bar chat-topbar">
+        <div class="chat-identity">
+          <span class="chat-avatar" aria-hidden="true">QB</span>
+          <div class="thread-info">
+            <span class="thread-label chat-assistant-name">QuickBasket Assistant</span>
+            <span class="chat-session">Signed in as <strong id="customer-name"></strong></span>
+            <code id="thread-id" class="thread-value" hidden aria-hidden="true"></code>
+          </div>
         </div>
         <div class="thread-actions">
           <button id="my-tickets" class="button button-secondary" type="button">My tickets</button>
@@ -74,6 +78,13 @@
           <button id="customer-logout" class="button button-secondary" type="button">Log out</button>
           <button id="back-to-entry" class="button button-secondary" type="button">Back</button>
         </div>
+      </div>
+
+      <div class="quick-prompts" aria-label="Quick prompts">
+        <span class="quick-prompts-label">Quick prompts</span>
+        <button class="quick-prompt" type="button" data-prompt="Track my order">Track my order</button>
+        <button class="quick-prompt" type="button" data-prompt="What is your refund policy?">Refund policy</button>
+        <button class="quick-prompt" type="button" data-prompt="I need help with a product">Product help</button>
       </div>
 
       <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions"></div>

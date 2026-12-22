@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
@@ -67,8 +68,10 @@ DEFAULT_LOG_PATH = os.environ.get(
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 STAFF_SESSION_COOKIE = "staff_session"
-STREAM_CHUNK_CHARS = 20
-STREAM_CHUNK_DELAY_SECONDS = 0.02
+CUSTOMER_SESSION_COOKIE = "customer_session"
+STREAM_CHUNK_CHARS = 12
+STREAM_CHUNK_DELAY_SECONDS = 0.03
+STREAM_HEARTBEAT_SECONDS = 10.0
 INVALID_LOGIN_DETAIL = "Invalid username or password."
 UNCONFIGURED_LOGIN_DETAIL = "Staff login is not configured."
 
@@ -150,6 +153,13 @@ def _bearer_token(request: Request) -> str | None:
         return None
     token = parts[1].strip()
     return token or None
+
+
+def _customer_token(request: Request) -> str | None:
+    bearer = _bearer_token(request)
+    if bearer is not None:
+        return bearer
+    return request.cookies.get(CUSTOMER_SESSION_COOKIE) or None
 
 
 def _handover_summary(message: str, reason: str) -> str:
@@ -474,11 +484,20 @@ def _execute_customer_chat(
     return payload
 
 
-def _stream_customer_chat(
+async def _stream_customer_chat(
     backend: _Backend, customer_id: str, chat_id: str, message: str
-) -> Iterator[str]:
+) -> AsyncIterator[str]:
+    task = asyncio.create_task(
+        asyncio.to_thread(
+            _execute_customer_chat, backend, customer_id, chat_id, message
+        )
+    )
     try:
-        result = _execute_customer_chat(backend, customer_id, chat_id, message)
+        while not task.done():
+            done, _ = await asyncio.wait({task}, timeout=STREAM_HEARTBEAT_SECONDS)
+            if not done:
+                yield ": keep-alive\n\n"
+        result = task.result()
     except Exception as error:
         log_event(
             backend.log_path,
@@ -497,7 +516,7 @@ def _stream_customer_chat(
     for index, chunk in enumerate(chunks):
         yield _sse_event("delta", {"text": chunk})
         if index < len(chunks) - 1:
-            time.sleep(STREAM_CHUNK_DELAY_SECONDS)
+            await asyncio.sleep(STREAM_CHUNK_DELAY_SECONDS)
     yield _sse_event("done", result)
 
 
@@ -576,7 +595,7 @@ def create_app(
         return username
 
     def require_customer(request: Request) -> str:
-        customer_id = backend.customer_state().customer_for(_bearer_token(request))
+        customer_id = backend.customer_state().customer_for(_customer_token(request))
         if customer_id is None:
             raise HTTPException(
                 status_code=401, detail=CUSTOMER_LOGIN_REQUIRED_DETAIL
@@ -729,7 +748,9 @@ def create_app(
         return {"status": "ok"}
 
     @app.post("/api/login")
-    def customer_login(payload: CustomerLoginRequest) -> dict[str, str]:
+    def customer_login(
+        request: Request, response: Response, payload: CustomerLoginRequest
+    ) -> dict[str, str]:
         customer_id = payload.customer_id.strip()
         customer_store = backend.customer_state()
         if customer_store.login_locked(customer_id):
@@ -754,6 +775,15 @@ def create_app(
             raise HTTPException(status_code=401, detail=WRONG_LOGIN_DETAIL)
         customer_store.clear_failures(customer_id)
         token = customer_store.issue(customer_id)
+        response.set_cookie(
+            key=CUSTOMER_SESSION_COOKIE,
+            value=token,
+            max_age=DEFAULT_SESSION_TTL_SECONDS,
+            path="/",
+            httponly=True,
+            samesite="lax",
+            secure=True,
+        )
         record = customers_map.get(customer_id, {})
         log_event(
             backend.log_path,
@@ -767,11 +797,28 @@ def create_app(
             "name": str(record.get("name", "")),
         }
 
+    @app.get("/api/session")
+    def customer_session(
+        customer_id: str = Depends(require_customer),
+    ) -> dict[str, str]:
+        record = backend.customers().get(customer_id, {})
+        return {
+            "customer_id": customer_id,
+            "name": str(record.get("name", "")),
+        }
+
     @app.post("/api/logout")
     def customer_logout(
-        request: Request, _customer: str = Depends(require_customer)
+        request: Request, response: Response, _customer: str = Depends(require_customer)
     ) -> dict[str, bool]:
-        backend.customer_state().revoke(_bearer_token(request))
+        backend.customer_state().revoke(_customer_token(request))
+        response.delete_cookie(
+            key=CUSTOMER_SESSION_COOKIE,
+            path="/",
+            httponly=True,
+            samesite="lax",
+            secure=cookie_is_secure(request),
+        )
         return {"ok": True}
 
     @app.post("/api/chat")
@@ -796,7 +843,7 @@ def create_app(
         )
 
     @app.post("/api/chat/stream")
-    def customer_chat_stream(
+    async def customer_chat_stream(
         payload: CustomerChatRequest, customer_id: str = Depends(require_customer)
     ) -> StreamingResponse:
         chat_id = payload.chat_id.strip()
@@ -818,8 +865,9 @@ def create_app(
             ),
             media_type="text/event-stream",
             headers={
-                "Cache-Control": "no-cache",
+                "Cache-Control": "no-cache, no-transform",
                 "X-Accel-Buffering": "no",
+                "Connection": "keep-alive",
             },
         )
 

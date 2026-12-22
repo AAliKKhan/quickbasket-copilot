@@ -68,7 +68,7 @@ def _app(tmp_path: Path):
 
 @contextmanager
 def _client(tmp_path: Path) -> Iterator[TestClient]:
-    with TestClient(_app(tmp_path)) as client:
+    with TestClient(_app(tmp_path), base_url="https://testserver") as client:
         yield client
 
 
@@ -102,6 +102,7 @@ def test_CR1_login_sets_httponly_session_cookie(tmp_path: Path) -> None:
     assert "httponly" in cookie
     assert "samesite=lax" in cookie
     assert "path=/" in cookie
+    assert "secure" in cookie
     assert response.json()["customer_id"] == "C-101"
 
 
