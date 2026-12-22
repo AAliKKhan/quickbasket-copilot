@@ -11,6 +11,7 @@ from typing import Any, Iterator
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
+from psycopg import connect
 
 from copilot import api as api_module
 from copilot import customer_state as state_module
@@ -431,6 +432,15 @@ def test_postgres_state_store_round_trip() -> None:
         token = store.issue(customer_id, ttl_seconds=60)
         assert store.customer_for(token) == customer_id
 
+        with connect(url) as connection:
+            row = connection.execute(
+                "SELECT token_hash FROM customer_sessions WHERE customer_id = %s",
+                (customer_id,),
+            ).fetchone()
+        assert row is not None
+        assert row[0] == hash_session_token(token)
+        assert token not in row[0]
+
         store.append_exchange(
             customer_id,
             "chat-postgres",
@@ -452,4 +462,16 @@ def test_postgres_state_store_round_trip() -> None:
         assert store.customer_for(token) is None
         assert store.checkpointer() is not None
     finally:
+        with connect(url, autocommit=True) as connection:
+            for table in (
+                "customer_messages",
+                "customer_conversations",
+                "customer_sessions",
+                "customer_login_failures",
+                "customer_message_events",
+            ):
+                connection.execute(
+                    f"DELETE FROM {table} WHERE customer_id = %s",
+                    (customer_id,),
+                )
         store.close()
