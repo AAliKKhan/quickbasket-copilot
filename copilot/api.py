@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import secrets
 import threading
 import time
 from collections.abc import Iterator
@@ -22,6 +21,7 @@ from fastapi.responses import (
 )
 from fastapi.staticfiles import StaticFiles
 from langchain_core.language_models import BaseChatModel
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from pydantic import BaseModel
 
 from copilot.auth import DEFAULT_SESSION_TTL_SECONDS, StaffAuth
@@ -33,6 +33,12 @@ from copilot.customer_agent import (
     check_login,
     create_customer_ticket,
     load_customers,
+)
+from copilot.customer_state import (
+    CustomerStateStore,
+    InMemoryCustomerStateStore,
+    PostgresCustomerStateStore,
+    configured_database_url,
 )
 from copilot.knowledge import DEFAULT_COLLECTION, HelpSearch
 from copilot.logs import log_event, summarize_logs
@@ -117,74 +123,6 @@ def _ticket_action_response(result: dict[str, Any]) -> dict[str, Any]:
     message = str(result.get("error") or "Ticket action failed.")
     status_code = 404 if "was not found" in message else 400
     raise HTTPException(status_code=status_code, detail=message)
-
-
-class _CustomerSessions:
-    def __init__(self, max_messages: int) -> None:
-        self._max_messages = max_messages
-        self._tokens: dict[str, str] = {}
-        self._failures: dict[str, list[float]] = {}
-        self._messages: dict[str, list[float]] = {}
-        self._lock = threading.Lock()
-
-    def issue(self, customer_id: str) -> str:
-        token = secrets.token_urlsafe(32)
-        with self._lock:
-            self._tokens[token] = customer_id
-        return token
-
-    def customer_for(self, token: str | None) -> str | None:
-        if not token:
-            return None
-        with self._lock:
-            return self._tokens.get(token)
-
-    def revoke(self, token: str | None) -> None:
-        if not token:
-            return
-        with self._lock:
-            self._tokens.pop(token, None)
-
-    def login_locked(self, customer_id: str) -> bool:
-        now = time.monotonic()
-        with self._lock:
-            recent = [
-                stamp
-                for stamp in self._failures.get(customer_id, [])
-                if now - stamp < LOGIN_WINDOW_SECONDS
-            ]
-            self._failures[customer_id] = recent
-            return len(recent) >= MAX_LOGIN_FAILURES
-
-    def record_failure(self, customer_id: str) -> None:
-        now = time.monotonic()
-        with self._lock:
-            recent = [
-                stamp
-                for stamp in self._failures.get(customer_id, [])
-                if now - stamp < LOGIN_WINDOW_SECONDS
-            ]
-            recent.append(now)
-            self._failures[customer_id] = recent
-
-    def clear_failures(self, customer_id: str) -> None:
-        with self._lock:
-            self._failures.pop(customer_id, None)
-
-    def allow_message(self, customer_id: str) -> bool:
-        now = time.monotonic()
-        with self._lock:
-            recent = [
-                stamp
-                for stamp in self._messages.get(customer_id, [])
-                if now - stamp < MESSAGE_WINDOW_SECONDS
-            ]
-            if len(recent) >= self._max_messages:
-                self._messages[customer_id] = recent
-                return False
-            recent.append(now)
-            self._messages[customer_id] = recent
-            return True
 
 
 def _configured_max_messages(value: int | None) -> int:
@@ -290,12 +228,20 @@ class _Backend:
         desk: Any = None,
         search: Any = None,
         customers: dict[str, dict[str, Any]] | None = None,
+        *,
+        max_messages: int = 20,
+        customer_state: CustomerStateStore | None = None,
+        use_database: bool = False,
     ) -> None:
         self._model = model
         self._store = store
         self._desk = desk
         self._search = search
         self._customers = customers
+        self._max_messages = max_messages
+        self._customer_state = customer_state
+        self._owns_customer_state = False
+        self._use_database = use_database
         self.log_path = Path(log_path)
         self._service: ChatService | None = None
         self._customer_agent: Any = None
@@ -305,6 +251,7 @@ class _Backend:
         self._search_lock = threading.Lock()
         self._customers_lock = threading.Lock()
         self._customer_lock = threading.Lock()
+        self._state_lock = threading.Lock()
 
     def store(self) -> Store:
         with self._store_lock:
@@ -350,6 +297,51 @@ class _Backend:
                 self._customers = load_customers()
             return self._customers
 
+    def customer_state(self) -> CustomerStateStore:
+        with self._state_lock:
+            if self._customer_state is not None:
+                return self._customer_state
+            if self._use_database:
+                database_url = configured_database_url()
+                if database_url is not None:
+                    self._customer_state = PostgresCustomerStateStore(
+                        database_url,
+                        self._max_messages,
+                        login_window_seconds=LOGIN_WINDOW_SECONDS,
+                        message_window_seconds=MESSAGE_WINDOW_SECONDS,
+                        max_login_failures=MAX_LOGIN_FAILURES,
+                    )
+                    self._owns_customer_state = True
+                    return self._customer_state
+                log_event(
+                    self.log_path,
+                    "error",
+                    level="WARNING",
+                    where="state",
+                    error=(
+                        "DATABASE_URL is not configured; customer sessions and "
+                        "conversation history are process-local."
+                    ),
+                )
+            self._customer_state = InMemoryCustomerStateStore(
+                self._max_messages,
+                login_window_seconds=LOGIN_WINDOW_SECONDS,
+                message_window_seconds=MESSAGE_WINDOW_SECONDS,
+                max_login_failures=MAX_LOGIN_FAILURES,
+            )
+            self._owns_customer_state = True
+            return self._customer_state
+
+    def checkpointer(self) -> BaseCheckpointSaver:
+        return self.customer_state().checkpointer()
+
+    def close(self) -> None:
+        with self._state_lock:
+            state = self._customer_state
+            owns_state = self._owns_customer_state
+        if state is not None and owns_state:
+            state.close()
+
     def customer_agent(self) -> Any:
         with self._customer_lock:
             if self._customer_agent is None:
@@ -359,6 +351,7 @@ class _Backend:
                     self.desk(),
                     self.search(),
                     self.customers(),
+                    checkpointer=self.checkpointer(),
                     log_path=self.log_path,
                 )
             return self._customer_agent
@@ -452,12 +445,33 @@ def _execute_customer_chat(
     ticket = _merge_ticket(backend.desk(), result.get("ticket"), handover_ticket)
     if ticket is not None:
         reply = _append_ticket_footer(reply, ticket)
-    return {
+    sources = list(result.get("sources") or [])
+    payload = {
         "chat_id": chat_id,
         "reply": reply,
-        "sources": list(result.get("sources") or []),
+        "sources": sources,
         "ticket": ticket,
     }
+    try:
+        backend.customer_state().append_exchange(
+            customer_id,
+            chat_id,
+            message,
+            reply,
+            sources=sources,
+            ticket=ticket,
+        )
+    except Exception as error:
+        log_event(
+            backend.log_path,
+            "error",
+            level="ERROR",
+            where="history",
+            error=f"{type(error).__name__}: {error}",
+            customer_id=customer_id,
+            thread_id=thread_id,
+        )
+    return payload
 
 
 def _stream_customer_chat(
@@ -497,6 +511,7 @@ def create_app(
     frontend_origin: str | None = None,
     max_messages: int | None = None,
     staff_auth: StaffAuth | None = None,
+    customer_state: CustomerStateStore | None = None,
 ) -> FastAPI:
     """Create one API app with its own backend state."""
     if isinstance(desk, (str, Path)):
@@ -509,6 +524,23 @@ def create_app(
         staff_auth = customers
         customers = None
     load_dotenv()
+    use_database = (
+        customer_state is None
+        and all(
+            value is None
+            for value in (
+                model,
+                store,
+                desk,
+                search,
+                customers,
+                staff_auth,
+                frontend_origin,
+                max_messages,
+            )
+        )
+        and log_path == DEFAULT_LOG_PATH
+    )
     app = FastAPI(title="QuickBasket Support Copilot API", version="1.0.0")
     app.add_middleware(
         CORSMiddleware,
@@ -528,12 +560,14 @@ def create_app(
         desk=desk if desk is not None else None,
         search=search if search is not None else None,
         customers=customers if isinstance(customers, dict) else None,
+        max_messages=_configured_max_messages(max_messages),
+        customer_state=customer_state,
+        use_database=use_database,
     )
-    sessions = _CustomerSessions(_configured_max_messages(max_messages))
     auth = staff_auth if staff_auth is not None else StaffAuth.from_env()
     app.state.backend = backend
     app.state.staff_auth = auth
-    app.state.customer_sessions = sessions
+    app.router.add_event_handler("shutdown", backend.close)
 
     def require_staff(request: Request) -> str:
         username = auth.verify_session(request.cookies.get(STAFF_SESSION_COOKIE))
@@ -542,7 +576,7 @@ def create_app(
         return username
 
     def require_customer(request: Request) -> str:
-        customer_id = sessions.customer_for(_bearer_token(request))
+        customer_id = backend.customer_state().customer_for(_bearer_token(request))
         if customer_id is None:
             raise HTTPException(
                 status_code=401, detail=CUSTOMER_LOGIN_REQUIRED_DETAIL
@@ -697,7 +731,8 @@ def create_app(
     @app.post("/api/login")
     def customer_login(payload: CustomerLoginRequest) -> dict[str, str]:
         customer_id = payload.customer_id.strip()
-        if sessions.login_locked(customer_id):
+        customer_store = backend.customer_state()
+        if customer_store.login_locked(customer_id):
             log_event(
                 backend.log_path,
                 "rate_limited",
@@ -708,7 +743,7 @@ def create_app(
             raise HTTPException(status_code=429, detail=LOGIN_LOCKED_DETAIL)
         customers_map = backend.customers()
         if not check_login(customers_map, customer_id, payload.last4):
-            sessions.record_failure(customer_id)
+            customer_store.record_failure(customer_id)
             log_event(
                 backend.log_path,
                 "login",
@@ -717,8 +752,8 @@ def create_app(
                 ok=False,
             )
             raise HTTPException(status_code=401, detail=WRONG_LOGIN_DETAIL)
-        sessions.clear_failures(customer_id)
-        token = sessions.issue(customer_id)
+        customer_store.clear_failures(customer_id)
+        token = customer_store.issue(customer_id)
         record = customers_map.get(customer_id, {})
         log_event(
             backend.log_path,
@@ -736,7 +771,7 @@ def create_app(
     def customer_logout(
         request: Request, _customer: str = Depends(require_customer)
     ) -> dict[str, bool]:
-        sessions.revoke(_bearer_token(request))
+        backend.customer_state().revoke(_bearer_token(request))
         return {"ok": True}
 
     @app.post("/api/chat")
@@ -747,7 +782,7 @@ def create_app(
         if not chat_id:
             raise HTTPException(status_code=400, detail="chat_id is required.")
         thread_id = f"{customer_id}:{chat_id}"
-        if not sessions.allow_message(customer_id):
+        if not backend.customer_state().allow_message(customer_id):
             log_event(
                 backend.log_path,
                 "rate_limited",
@@ -768,7 +803,7 @@ def create_app(
         if not chat_id:
             raise HTTPException(status_code=400, detail="chat_id is required.")
         thread_id = f"{customer_id}:{chat_id}"
-        if not sessions.allow_message(customer_id):
+        if not backend.customer_state().allow_message(customer_id):
             log_event(
                 backend.log_path,
                 "rate_limited",
@@ -787,6 +822,25 @@ def create_app(
                 "X-Accel-Buffering": "no",
             },
         )
+
+    @app.get("/api/conversations/latest")
+    def customer_latest_conversation(
+        customer_id: str = Depends(require_customer),
+    ) -> dict[str, Any]:
+        try:
+            return backend.customer_state().latest_conversation(customer_id)
+        except Exception as error:
+            log_event(
+                backend.log_path,
+                "error",
+                level="ERROR",
+                where="history",
+                error=f"{type(error).__name__}: {error}",
+                customer_id=customer_id,
+            )
+            raise HTTPException(
+                status_code=503, detail="Could not load conversation history."
+            ) from error
 
     @app.get("/api/tickets")
     def customer_tickets(
