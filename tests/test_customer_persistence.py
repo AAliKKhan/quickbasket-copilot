@@ -191,6 +191,14 @@ def test_logout_revokes_token_across_instances(tmp_path: Path) -> None:
             json={"chat_id": "chat-shared", "message": "After logout"},
         ).status_code == 401
 
+        fresh_token = _login(client_b)
+        history = _history(client_b, fresh_token)
+        assert history["chat_id"] == "chat-1"
+        assert [message["text"] for message in history["messages"]] == [
+            "Hello",
+            "Hello.",
+        ]
+
 
 def test_login_lock_and_message_limit_are_shared(tmp_path: Path) -> None:
     shared = InMemoryCustomerStateStore(max_messages=2, max_login_failures=5)
@@ -247,16 +255,20 @@ def test_session_tokens_are_hashed_and_expire(
 
 def test_normal_and_streaming_chats_save_exchange(tmp_path: Path) -> None:
     shared = InMemoryCustomerStateStore(max_messages=20)
+    reply = (
+        "According to Refund policy - QuickBasket, refunds take up to "
+        "seven working days for your order."
+    )
     model = ScriptedChatModel(
         script=[
-            tool_call("search_help", {"query": "refund policy"}),
-            "Refunds are paid within 7 days.",
+            tool_call("search_help", {"query": "refund time"}),
+            reply,
             "Streaming reply.",
         ]
     )
     with _client(tmp_path, model, state=shared) as client:
         token = _login(client)
-        normal = _chat(client, token, "How do refunds work?", "chat-1")
+        normal = _chat(client, token, "How long do refunds take?", "chat-1")
         assert normal.status_code == 200
         assert normal.json()["sources"]
 
@@ -275,10 +287,9 @@ def test_normal_and_streaming_chats_save_exchange(tmp_path: Path) -> None:
             "user",
             "assistant",
         ]
-        assert messages[0]["text"] == "How do refunds work?"
-        assert messages[1]["text"] == "Refunds are paid within 7 days."
-        assert messages[1]["sources"]
-        assert messages[1]["sources"][0]["file"] == "07-refund-policy.md"
+        assert messages[0]["text"] == "How long do refunds take?"
+        assert messages[1]["text"] == reply
+        assert messages[1]["sources"] == ["Refund policy - QuickBasket"]
         assert messages[2]["text"] == "Say that again"
         assert messages[3]["text"] == "Streaming reply."
 
@@ -297,7 +308,7 @@ def test_latest_history_is_ordered_and_customer_scoped(tmp_path: Path) -> None:
         assert _chat(client, token_101, "Old question", "chat-old").status_code == 200
         assert _chat(client, token_101, "New question", "chat-new").status_code == 200
 
-        token_102 = _login(client, "C-102", "4567")
+        token_102 = _login(client, "C-102", "5678")
         assert _chat(
             client, token_102, "Other question", "chat-other"
         ).status_code == 200
@@ -326,7 +337,7 @@ def test_latest_history_is_empty_for_new_customer(tmp_path: Path) -> None:
     with _client(tmp_path, ScriptedChatModel(script=[]), state=shared) as client_a, _client(
         tmp_path, ScriptedChatModel(script=[]), state=shared
     ) as client_b:
-        token = _login(client_a, "C-102", "4567")
+        token = _login(client_a, "C-102", "5678")
         assert _history(client_a, token) == {"chat_id": None, "messages": []}
         assert _history(client_b, token) == {"chat_id": None, "messages": []}
 
