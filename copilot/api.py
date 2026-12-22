@@ -67,8 +67,8 @@ DEFAULT_LOG_PATH = os.environ.get(
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 STAFF_SESSION_COOKIE = "staff_session"
-STREAM_CHUNK_CHARS = 32
-STREAM_CHUNK_DELAY_SECONDS = 0.012
+STREAM_CHUNK_CHARS = 20
+STREAM_CHUNK_DELAY_SECONDS = 0.02
 INVALID_LOGIN_DETAIL = "Invalid username or password."
 UNCONFIGURED_LOGIN_DETAIL = "Staff login is not configured."
 

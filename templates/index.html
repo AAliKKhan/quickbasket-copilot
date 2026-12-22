@@ -78,7 +78,14 @@
 
       <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
 
-      <p id="typing-status" class="typing-note" role="status" aria-live="polite" hidden>typing...</p>
+      <p id="typing-status" class="typing-note" role="status" aria-live="polite" hidden>
+        <span id="typing-label">typing...</span>
+        <span class="typing-dots" aria-hidden="true">
+          <span class="typing-dot"></span>
+          <span class="typing-dot"></span>
+          <span class="typing-dot"></span>
+        </span>
+      </p>
 
       <form id="chat-form" class="chat-form">
         <label for="message-input">Message</label>

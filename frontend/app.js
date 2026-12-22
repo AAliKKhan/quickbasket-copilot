@@ -37,6 +37,8 @@
     backToEntry: document.getElementById("back-to-entry"),
     messages: document.getElementById("messages"),
     typingStatus: document.getElementById("typing-status"),
+    typingLabel: document.getElementById("typing-label"),
+    typingDots: document.querySelector(".typing-dots"),
     chatForm: document.getElementById("chat-form"),
     messageInput: document.getElementById("message-input"),
     sendButton: document.getElementById("send-button"),
@@ -327,12 +329,41 @@
     els.loginButton.textContent = value ? "Signing in..." : "Log in";
   }
 
+  function showTypingStatus() {
+    if (!els.typingStatus) {
+      return;
+    }
+    els.typingStatus.hidden = false;
+    if (els.typingLabel) {
+      els.typingLabel.textContent = "typing...";
+    }
+    if (els.typingDots) {
+      els.typingDots.hidden = false;
+    }
+  }
+
+  function hideTypingStatus() {
+    if (!els.typingStatus) {
+      return;
+    }
+    els.typingStatus.hidden = true;
+    if (els.typingLabel) {
+      els.typingLabel.textContent = "";
+    }
+    if (els.typingDots) {
+      els.typingDots.hidden = true;
+    }
+  }
+
   function setSending(value) {
     state.sending = value;
     els.sendButton.disabled = value;
     els.sendButton.textContent = value ? "Sending..." : "Send";
-    els.typingStatus.hidden = !value;
-    els.typingStatus.textContent = value ? "typing..." : "";
+    if (value) {
+      showTypingStatus();
+    } else {
+      hideTypingStatus();
+    }
     if (els.talkToPerson) {
       els.talkToPerson.disabled = value;
     }
@@ -560,8 +591,7 @@
         accumulated += data.text;
         updateAssistantBubble(ensureAssistantBubble(), accumulated);
         if (firstDelta) {
-          els.typingStatus.hidden = true;
-          els.typingStatus.textContent = "";
+          hideTypingStatus();
         }
         return;
       }
