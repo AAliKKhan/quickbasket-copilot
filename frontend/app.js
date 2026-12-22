@@ -381,6 +381,62 @@
     els.messageInput.focus();
   }
 
+  async function restoreLatestConversation() {
+    if (!state.token) {
+      return false;
+    }
+    const token = state.token;
+    try {
+      const response = await fetch("/api/conversations/latest", {
+        headers: authHeaders(),
+      });
+      const data = await readJson(response);
+      if (token !== state.token) {
+        return false;
+      }
+      const chatId = data && typeof data.chat_id === "string" ? data.chat_id : "";
+      const messages =
+        data && Array.isArray(data.messages) ? data.messages : [];
+      const validMessages = messages.filter(function (message) {
+        return (
+          message &&
+          typeof message === "object" &&
+          typeof message.text === "string" &&
+          (message.role === "user" || message.role === "assistant")
+        );
+      });
+      if (!chatId || validMessages.length === 0) {
+        return false;
+      }
+      abortStream();
+      state.threadId = data.chat_id;
+      els.threadId.textContent = state.threadId;
+      els.messages.replaceChildren();
+      validMessages.forEach(function (message) {
+        if (message.role === "user") {
+          appendMessage("user", message.text);
+          return;
+        }
+        appendMessage("copilot", message.text, {
+          sources: Array.isArray(message.sources) ? message.sources : [],
+          ticket:
+            message.ticket && typeof message.ticket === "object"
+              ? message.ticket
+              : null,
+        });
+      });
+      return true;
+    } catch (error) {
+      if (token === state.token) {
+        appendMessage(
+          "error",
+          "Could not load your previous conversation. You can keep chatting here."
+        );
+      }
+      return false;
+    }
+  }
+
   function handleChatResponse(threadId, data) {
     if (!data || typeof data !== "object") {
       appendMessage("error", "The copilot sent an unexpected reply. Please try again.");
@@ -451,6 +507,7 @@
       els.last4Input.value = "";
       setLoginStatus("", false);
       newThread();
+      await restoreLatestConversation();
       showChat();
     } catch (error) {
       state.token = "";
