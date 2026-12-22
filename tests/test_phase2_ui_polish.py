@@ -53,7 +53,7 @@ def test_UI2_login_screen_has_badge_and_clear_actions() -> None:
     styles = _styles()
 
     for marker in (
-        'class="login-head"',
+        "login-head",
         'class="login-identity"',
         'class="login-badge"',
         'id="customer-login-form"',
