@@ -18,7 +18,7 @@ Add a secure customer session cookie alongside the existing bearer token. The co
 | `specs/23-phase2-chat-resilience-and-streaming/*` | New | Spec, plan and task tracking. |
 
 ## 3. Data
-- Cookie name: `customer_session`, value: existing opaque session token, `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` on HTTPS/Vercel, max age equal to the session TTL.
+- Cookie name: `customer_session`, value: existing opaque session token, `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` always, max age equal to the session TTL.
 - `GET /api/session` response:
 ```json
 {"customer_id": "C-101", "name": "Ayesha Khan"}

@@ -1,7 +1,7 @@
 # Spec: Chat resilience, clean UI and real streaming (Phase 2)
 
 - Feature: 23 Phase 2: Chat resilience, clean UI and real streaming
-- Status: Draft
+- Status: Done
 
 > A spec says WHAT and WHY. Do not write code, file names or libraries here.
 
@@ -68,3 +68,4 @@ Customers lose access to their saved conversation after closing and reopening th
 
 ## 8. Change log
 - v1 (2026-12-22): first version for the chat resilience, clean UI and real streaming request.
+- v2 (2026-12-22): implementation done; session cookie is always Secure and full suite passes.
