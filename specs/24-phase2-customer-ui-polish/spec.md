@@ -1,7 +1,7 @@
 # Spec: Customer interface polish (Phase 2)
 
 - Feature: 24 Phase 2: Customer interface polish
-- Status: Draft
+- Status: Done
 
 > A spec says WHAT and WHY. Do not write code, file names or libraries here.
 
@@ -56,3 +56,4 @@ The customer flow works, but the screens still look plain and slightly generic. 
 
 ## 8. Change log
 - v1 (2026-12-22): first version for the extra customer UI polish request.
+- v2 (2026-12-22): implementation done; full suite passes.
