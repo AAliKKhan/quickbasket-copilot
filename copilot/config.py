@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
+from pathlib import Path
 
 from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
@@ -122,14 +124,32 @@ def get_embeddings() -> GoogleGenerativeAIEmbeddings:
     )
 
 
+def _prepare_vercel_qdrant_path(path: str, runtime_root: str | Path = "/tmp") -> str:
+    source = Path(path)
+    target = Path(runtime_root) / source.name
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_dir():
+            shutil.copytree(
+                source,
+                target,
+                ignore=shutil.ignore_patterns(".lock"),
+            )
+        else:
+            target.mkdir(parents=True, exist_ok=True)
+    return str(target)
+
+
 def get_vector_client() -> QdrantClient:
-    """Create the Qdrant client for Qdrant Cloud or the local folder."""
+    """Create the Qdrant client for Qdrant Cloud or a writable local folder."""
     load_dotenv()
     url = os.getenv("QDRANT_URL", "").strip()
     if url:
         api_key = os.getenv("QDRANT_API_KEY", "").strip() or None
         return QdrantClient(url=url, api_key=api_key)
     path = os.getenv("QDRANT_PATH", DEFAULT_QDRANT_PATH).strip() or DEFAULT_QDRANT_PATH
+    if os.environ.get("VERCEL") and not path.startswith("/tmp/"):
+        path = _prepare_vercel_qdrant_path(path)
     return QdrantClient(path=path)
 
 

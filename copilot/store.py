@@ -18,8 +18,13 @@ DEFAULT_DB_PATH = "db/quickbasket.db"
 
 
 def configured_db_path() -> str:
-    """Return the SQLite database file from DB_PATH or its default."""
-    return os.getenv("DB_PATH", DEFAULT_DB_PATH).strip() or DEFAULT_DB_PATH
+    """Return a writable SQLite database path for local or Vercel runtime."""
+    path = os.getenv("DB_PATH", DEFAULT_DB_PATH).strip() or DEFAULT_DB_PATH
+    if not os.environ.get("VERCEL") or path == ":memory:":
+        return path
+    if path.startswith("/tmp/"):
+        return path
+    return f"/tmp/{Path(path).name or 'quickbasket.db'}"
 
 
 def _connect_database(db_path: str) -> sqlite3.Connection:
