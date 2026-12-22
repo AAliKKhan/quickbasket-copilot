@@ -1,7 +1,7 @@
 # Spec: Streaming loading experience (Phase 2)
 
 - Feature: 22 Phase 2: Streaming loading experience
-- Status: Draft
+- Status: Done
 
 > A spec says WHAT and WHY. Do not write code, file names or libraries here.
 
