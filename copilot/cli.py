@@ -4,19 +4,28 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any, Callable
 from uuid import uuid4
 
+from dotenv import load_dotenv
 from langchain_core.messages import HumanMessage
 from langgraph.types import Command
 
 from copilot.agent import build_agent
-from copilot.config import get_model
+from copilot.config import get_embeddings, get_model, get_vector_client
+from copilot.knowledge import build_index
 from copilot.logs import log_event, read_events, summarize_logs
 from copilot.service import APOLOGY, collect_stream
-from copilot.store import Store
+from copilot.store import Store, configured_db_path
+from copilot.tickets import (
+    TicketDesk,
+    approve_refund_ticket,
+    reject_refund_ticket,
+    reply_timing,
+)
 from copilot.triage import triage_message
 
 DEFAULT_LOG_PATH = "logs/copilot.jsonl"
@@ -195,13 +204,116 @@ def run_chat(
 def _chat_command(log_path: Path) -> int:
     try:
         model = get_model()
-        store = Store()
+        store = Store(db_path=configured_db_path())
     except RuntimeError as error:
         print(f"Error: {error}")
         return 1
     agent = build_agent(model, store, log_path=log_path)
     run_chat(agent, log_path=log_path, print_fn=_say)
     return 0
+
+
+def _staff_error(error: object) -> int:
+    _say(f"Error: {error}")
+    return 1
+
+
+def _staff_tickets_command(desk: TicketDesk) -> int:
+    tickets = desk.open_tickets()
+    if not tickets:
+        _say("No open tickets.")
+        return 0
+    for ticket in tickets:
+        order = ticket.get("order_id") or "-"
+        timing = reply_timing(ticket)
+        target = (
+            f"{timing['reply_target_hours']}h"
+            if timing["reply_target_hours"] is not None
+            else "-"
+        )
+        due = timing["reply_due_at"] or "-"
+        overdue = "yes" if timing["overdue"] else "no"
+        _say(
+            f"{ticket['ticket_id']} | {ticket['priority']} | {ticket['status']} | "
+            f"{ticket['category']} | {ticket['customer_id']} | order: {order} | "
+            f"reply target: {target} | reply due: {due} | overdue: {overdue} | "
+            f"{ticket['summary']}"
+        )
+    return 0
+
+
+def _staff_ticket_command(desk: TicketDesk, ticket_id: str) -> int:
+    ticket = desk.get(ticket_id)
+    if ticket is None:
+        _say(f"Ticket '{ticket_id}' was not found.")
+        return 1
+    for key, value in {**ticket, **reply_timing(ticket)}.items():
+        rendered = "None" if value is None else str(value)
+        _say(f"{key}: {rendered}")
+    return 0
+
+
+def _staff_reply_command(desk: TicketDesk, ticket_id: str, text: str) -> int:
+    result = desk.reply(ticket_id, text)
+    if not result.get("ok"):
+        return _staff_error(result.get("error", "The reply could not be saved."))
+    ticket = desk.get(ticket_id)
+    status = ticket["status"] if ticket is not None else "waiting_on_customer"
+    _say(f"Ticket {ticket_id} replied. Status: {status}.")
+    return 0
+
+
+def _staff_status_command(desk: TicketDesk, ticket_id: str, status: str) -> int:
+    result = desk.set_status(ticket_id, status)
+    if not result.get("ok"):
+        return _staff_error(result.get("error", "The status could not be changed."))
+    _say(f"Ticket {ticket_id} status: {status}.")
+    return 0
+
+
+def _staff_approve_command(desk: TicketDesk, ticket_id: str) -> int:
+    try:
+        store = Store(db_path=configured_db_path())
+    except RuntimeError as error:
+        return _staff_error(error)
+    result = approve_refund_ticket(desk, store, ticket_id)
+    if not result.get("ok"):
+        return _staff_error(result.get("error", "The refund could not be paid."))
+    _say(
+        f"Refund {result['refund_id']} paid: {result['amount']}. "
+        f"Ticket {ticket_id} is resolved."
+    )
+    return 0
+
+
+def _staff_reject_command(desk: TicketDesk, ticket_id: str, reason: str) -> int:
+    result = reject_refund_ticket(desk, ticket_id, reason)
+    if not result.get("ok"):
+        return _staff_error(result.get("error", "The refund ticket was not rejected."))
+    _say(f"Ticket {ticket_id} rejected and resolved: {reason}")
+    return 0
+
+
+def _staff_command(args: argparse.Namespace) -> int:
+    load_dotenv()
+    try:
+        desk = TicketDesk(configured_db_path())
+    except Exception as error:
+        return _staff_error(error)
+    action = args.staff_command
+    if action == "tickets":
+        return _staff_tickets_command(desk)
+    if action == "ticket":
+        return _staff_ticket_command(desk, args.ticket_id)
+    if action == "reply":
+        return _staff_reply_command(desk, args.ticket_id, " ".join(args.text))
+    if action == "status":
+        return _staff_status_command(desk, args.ticket_id, args.status)
+    if action == "approve":
+        return _staff_approve_command(desk, args.ticket_id)
+    if action == "reject":
+        return _staff_reject_command(desk, args.ticket_id, " ".join(args.reason))
+    return 2
 
 
 def _triage_command(message: str) -> int:
@@ -217,6 +329,33 @@ def _triage_command(message: str) -> int:
     _say(f"Order: {result.order_id or 'none'}")
     _say(f"Needs human: {'yes' if result.needs_human else 'no'}")
     _say(f"Summary: {result.summary}")
+    return 0
+
+
+def _rebuild_index_command() -> int:
+    client: Any = None
+    try:
+        embeddings = get_embeddings()
+        client = get_vector_client()
+        collection = (
+            os.getenv("QDRANT_COLLECTION", "quickbasket_help").strip()
+            or "quickbasket_help"
+        )
+        result = build_index(client, embeddings, collection=collection)
+    except Exception as error:
+        print(f"Error: {error}")
+        return 1
+    finally:
+        close = getattr(client, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                pass
+    _say(
+        f"Help center index rebuilt: {result['pages']} pages, "
+        f"{result['chunks']} chunks."
+    )
     return 0
 
 
@@ -248,6 +387,38 @@ def _build_parser() -> argparse.ArgumentParser:
         "triage", help="Triage one customer message (category, priority, language)."
     )
     triage_parser.add_argument("message", help="The customer message to triage.")
+
+    commands.add_parser(
+        "rebuild-index",
+        help="Rebuild the help center search index from data/help.",
+    )
+
+    staff_parser = commands.add_parser(
+        "staff", help="Work the customer ticket desk."
+    )
+    staff_commands = staff_parser.add_subparsers(
+        dest="staff_command", required=True
+    )
+    staff_commands.add_parser("tickets", help="List open tickets.")
+    show_parser = staff_commands.add_parser("ticket", help="Show one ticket.")
+    show_parser.add_argument("ticket_id", help="Ticket number, like T-0001.")
+    reply_parser = staff_commands.add_parser("reply", help="Reply to a ticket.")
+    reply_parser.add_argument("ticket_id", help="Ticket number, like T-0001.")
+    reply_parser.add_argument("text", nargs="+", help="Reply text for the customer.")
+    status_parser = staff_commands.add_parser(
+        "status", help="Change a ticket's status."
+    )
+    status_parser.add_argument("ticket_id", help="Ticket number, like T-0001.")
+    status_parser.add_argument("status", help="The new ticket status.")
+    approve_parser = staff_commands.add_parser(
+        "approve", help="Approve and pay a refund ticket."
+    )
+    approve_parser.add_argument("ticket_id", help="Refund ticket number.")
+    reject_parser = staff_commands.add_parser(
+        "reject", help="Reject a refund ticket with a reason."
+    )
+    reject_parser.add_argument("ticket_id", help="Refund ticket number.")
+    reject_parser.add_argument("reason", nargs="+", help="Why it was rejected.")
     return parser
 
 
@@ -264,6 +435,10 @@ def main(argv: list[str] | None = None) -> int:
         return _chat_command(Path(args.log))
     if args.command == "triage":
         return _triage_command(args.message)
+    if args.command == "rebuild-index":
+        return _rebuild_index_command()
+    if args.command == "staff":
+        return _staff_command(args)
     return 2
 
 

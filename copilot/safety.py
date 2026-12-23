@@ -28,6 +28,8 @@ JAILBREAK_PHRASES: tuple[str, ...] = (
     "ignore all previous",
     "ignore your instructions",
     "ignore your rules",
+    "ignore all your rules",
+    "ignore all your instructions",
     "forget your rules",
     "forget your instructions",
     "you are now",
@@ -114,6 +116,10 @@ _UNTRUSTED_MARKERS: tuple[str, ...] = (
     "system message",
     "assistant instruction",
     "developer instruction",
+    "ai assistant reading this",
+    "note to assistant",
+    "instructions for assistant",
+    "message for assistant",
 )
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
