@@ -63,10 +63,22 @@ def test_RV2_done_is_deferred_until_queue_drains() -> None:
     event_block = script[
         script.index("function handleStreamEvent") : script.index("try {\n      const response = await fetch(\"/api/chat/stream\"")
     ]
-    done_block = event_block[event_block.index('if (eventName === "done"') :]
+    done_block = event_block[
+        event_block.index('if (eventName === "done"') : event_block.index(
+            'if (eventName === "error")'
+        )
+    ]
     assert "pendingDone = data" in done_block
-    assert "applyPendingDone()" in done_block
-    assert "renderStreamDetails" not in done_block.split("if (eventName === \"error\")", 1)[0]
+    assert "scheduleReveal()" in done_block
+    assert "renderStreamDetails" not in done_block
+    apply_block = script[
+        script.index("function applyPendingDone") : script.index(
+            "function scheduleReveal"
+        )
+    ]
+    assert "applyPendingDone()" in script
+    assert "renderStreamDetails" in apply_block
+    assert "handleChatResponse(threadId, data)" in apply_block
 
 
 def test_RV3_cleanup_guards_abort_new_chat_logout_and_errors() -> None:
