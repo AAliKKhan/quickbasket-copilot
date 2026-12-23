@@ -1,7 +1,7 @@
 # Spec: Visible streaming cadence (Phase 2)
 
 - Feature: 25 Phase 2: Visible streaming cadence
-- Status: Draft
+- Status: Done
 
 > A spec says WHAT and WHY. Do not write code, file names or libraries here.
 
@@ -44,3 +44,4 @@ Live production verification shows the validated reply is now sent over an async
 
 ## 8. Change log
 - v1 (2026-12-22): first version after live streaming cadence verification.
+- v2 (2026-12-22): reduced fragment target to five characters; full suite passes.
