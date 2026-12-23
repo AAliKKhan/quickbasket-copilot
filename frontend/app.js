@@ -3,6 +3,8 @@
 
   const HANDOVER_MESSAGE = "I want to talk to a person.";
   const HANDOVER_REASON = "asked_for_human";
+  const REVEAL_INTERVAL_MS = 24;
+  const REVEAL_CHARS_PER_TICK = 4;
 
   const state = {
     threadId: "",
@@ -609,6 +611,10 @@
     let assistantItem = null;
     let accumulated = "";
     let finished = false;
+    let revealedChars = 0;
+    let revealTimer = null;
+    let pendingDone = null;
+    let revealWaiter = null;
 
     function ensureAssistantBubble() {
       if (!assistantItem) {
@@ -624,6 +630,111 @@
       return isSignedIn();
     }
 
+    function resolveRevealWaiter() {
+      const waiter = revealWaiter;
+      revealWaiter = null;
+      if (waiter) {
+        waiter();
+      }
+    }
+
+    function stopRevealTimer() {
+      if (revealTimer !== null) {
+        clearTimeout(revealTimer);
+        revealTimer = null;
+      }
+    }
+
+    function cancelReveal() {
+      stopRevealTimer();
+      pendingDone = null;
+      resolveRevealWaiter();
+    }
+
+    function applyPendingDone() {
+      const data = pendingDone;
+      pendingDone = null;
+      stopRevealTimer();
+      if (!data || !isCurrentStream()) {
+        resolveRevealWaiter();
+        return;
+      }
+      if (data.status === "pending_approval") {
+        if (assistantItem) {
+          assistantItem.remove();
+        }
+        handleChatResponse(threadId, data);
+        resolveRevealWaiter();
+        return;
+      }
+      const bubble = ensureAssistantBubble();
+      const reply =
+        typeof data.reply === "string" && data.reply
+          ? data.reply
+          : accumulated || "(The copilot did not return any reply text.)";
+      updateAssistantBubble(bubble, reply);
+      renderStreamDetails(bubble, {
+        sources: data.sources,
+        ticket: data.ticket,
+      });
+      if (data.ticket && !els.ticketsPanel.hidden) {
+        void loadTickets();
+      }
+      resolveRevealWaiter();
+    }
+
+    function scheduleReveal() {
+      if (!isCurrentStream()) {
+        cancelReveal();
+        return;
+      }
+      if (revealTimer !== null) {
+        return;
+      }
+      if (revealedChars >= accumulated.length) {
+        if (pendingDone) {
+          applyPendingDone();
+        } else {
+          resolveRevealWaiter();
+        }
+        return;
+      }
+      revealTimer = setTimeout(function () {
+        revealTimer = null;
+        if (!isCurrentStream()) {
+          cancelReveal();
+          return;
+        }
+        revealedChars = Math.min(
+          accumulated.length,
+          revealedChars + REVEAL_CHARS_PER_TICK
+        );
+        updateAssistantBubble(
+          ensureAssistantBubble(),
+          accumulated.slice(0, revealedChars)
+        );
+        if (revealedChars >= accumulated.length) {
+          if (pendingDone) {
+            applyPendingDone();
+          } else {
+            resolveRevealWaiter();
+          }
+          return;
+        }
+        scheduleReveal();
+      }, REVEAL_INTERVAL_MS);
+    }
+
+    function waitForReveal() {
+      if (!pendingDone && revealedChars >= accumulated.length) {
+        return Promise.resolve();
+      }
+      return new Promise(function (resolve) {
+        revealWaiter = resolve;
+        scheduleReveal();
+      });
+    }
+
     function handleStreamEvent(eventName, data) {
       if (!isCurrentStream()) {
         return;
@@ -631,34 +742,28 @@
       if (eventName === "delta" && data && typeof data.text === "string") {
         const firstDelta = accumulated.length === 0 && data.text.length > 0;
         accumulated += data.text;
-        updateAssistantBubble(ensureAssistantBubble(), accumulated);
         if (firstDelta) {
           hideTypingStatus();
+          revealedChars = Math.min(
+            accumulated.length,
+            REVEAL_CHARS_PER_TICK
+          );
+          updateAssistantBubble(
+            ensureAssistantBubble(),
+            accumulated.slice(0, revealedChars)
+          );
+          if (revealedChars < accumulated.length) {
+            scheduleReveal();
+          }
+        } else if (data.text.length > 0) {
+          scheduleReveal();
         }
         return;
       }
       if (eventName === "done" && data && typeof data === "object") {
         finished = true;
-        if (data.status === "pending_approval") {
-          if (assistantItem) {
-            assistantItem.remove();
-          }
-          handleChatResponse(threadId, data);
-          return;
-        }
-        const bubble = ensureAssistantBubble();
-        const reply =
-          typeof data.reply === "string" && data.reply
-            ? data.reply
-            : accumulated || "(The copilot did not return any reply text.)";
-        updateAssistantBubble(bubble, reply);
-        renderStreamDetails(bubble, {
-          sources: data.sources,
-          ticket: data.ticket,
-        });
-        if (data.ticket && !els.ticketsPanel.hidden) {
-          void loadTickets();
-        }
+        pendingDone = data;
+        scheduleReveal();
         return;
       }
       if (eventName === "error") {
@@ -708,10 +813,13 @@
       if (!finished) {
         throw new Error("The reply stream ended before the answer finished.");
       }
+      await waitForReveal();
     } catch (error) {
       if (error && error.name === "AbortError") {
+        cancelReveal();
         return;
       }
+      cancelReveal();
       if (isCurrentStream()) {
         appendMessage(
           "error",
@@ -720,6 +828,7 @@
         );
       }
     } finally {
+      cancelReveal();
       if (state.streamController === controller) {
         state.streamController = null;
         state.streamThreadId = "";
